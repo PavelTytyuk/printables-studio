@@ -306,3 +306,11 @@ body.habit-app { grid-template-rows: var(--header) 1fr; }
 }
 .steps li.warn { color: #a3461c; }
 .panel .rot-row .btn { padding-left: 6px; padding-right: 6px; font-size: 13px; }
+/* Habit Tracker: список колонок с перетаскиванием, номера на образцах тона */
+.habit-list { display: flex; flex-direction: column; gap: 6px; }
+.habit-row .grip { cursor: grab; color: #b3ab9f; font-size: 14px; letter-spacing: -3px; padding: 4px 2px; touch-action: none; user-select: none; width: auto; }
+.habit-row .num { width: 16px; text-align: right; flex: 0 0 auto; }
+.habit-row input { flex: 1; min-width: 0; }
+.habit-row.dragging { opacity: .6; }
+.habit-row.dragging .grip { cursor: grabbing; }
+.swatch { font: inherit; font-size: 11px; color: #8a8378; }
