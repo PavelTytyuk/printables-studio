@@ -223,7 +223,9 @@ function previewImg(id) {
   if (!im) {
     const p = photos.get(id);
     if (!p) return null;
-    im = new Image(); im.onload = () => renderSheets(); im.src = p.url; imgCache.set(id, im);
+    // превью снимков в Materials — JPEG, без прозрачности; у PNG/WebP/GIF берём оригинал,
+    // чтобы сквозь прозрачные места был виден цвет заливки, как при печати
+    im = new Image(); im.onload = () => renderSheets(); im.src = /png|webp|gif|avif/.test(p.blob?.type || '') ? origUrl(id) : p.url; imgCache.set(id, im);
   }
   return im.complete && im.naturalWidth ? im : null;
 }
@@ -367,6 +369,7 @@ function bgPanel(bg, title, hint, target = 'bg') {
     <label class="f"><span class="label-row">Adjust angle: <output class="angle-out">${fmtAngle(bg.angle)}</output><button type="button" class="icon-btn" data-act="angle0" title="Reset angle" aria-label="Reset angle">↺</button></span>
       <input type="range" min="-45" max="45" step="0.5" value="${bg.angle || 0}" data-bg="angle"></label>
     <div class="row"><button class="btn" data-act="bgCenter">Reset framing</button><button class="btn" data-act="bgRemove">Remove photo</button></div>
+    <label class="f">Background color <span class="muted">— shows through transparent parts (PNG)</span><input type="color" value="${esc(bg.color)}" data-bg="color"></label>
     <p class="note">${hint.move}</p>`
     : `<p class="note">${hint.pick}</p>`;
   return html + '</div>';
