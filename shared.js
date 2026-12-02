@@ -21,7 +21,7 @@ const photos = new Map(); // id -> {id, name, w, h, blob, preview, sal, url}
 let library = [];         // порядок фото в Materials
 const PHOTO_MIME = 'application/x-studio-photo';
 // где ещё занято фото: id -> подпись для бейджа («zine», «strips»)
-const PRODUCTS = { zine: 'zine', strip: 'strips' };
+const PRODUCTS = { zine: 'zine', strip: 'strips', booster: 'boosters', cards: 'cards' };
 const otherUse = new Map();
 
 /* ---------- Фильтры ----------
@@ -124,7 +124,7 @@ $('#libStrip').addEventListener('dragstart', e => {
 });
 $('#libStrip').addEventListener('click', e => {
   const del = e.target.closest('[data-del]')?.dataset.del;
-  if (del) { removePhoto(del); return; }
+  if (del) { removePhoto(del, e.target.closest('[data-del]')); return; }
   const id = e.target.closest('.thumb')?.dataset.photo;
   if (id) APP.pick(id);
 });
@@ -137,9 +137,22 @@ lib.addEventListener('drop', async e => { e.preventDefault(); lib.classList.remo
 window.addEventListener('dragover', e => e.preventDefault());
 window.addEventListener('drop', e => e.preventDefault());
 
-// Удаление фото из материалов — насовсем и из всех продуктов (Undo его не возвращает)
-function removePhoto(id) {
-  if (otherUse.has(id) && !confirm(`This photo is also used in your ${otherUse.get(id)}. Delete it anyway?`)) return;
+// Подтверждение вторым кликом по той же кнопке: она на пару секунд меняет надпись на вопрос.
+// Системные confirm() встроенные браузеры (например, в приложениях) часто не показывают — молча отвечают «нет»
+function confirmByClick(btn, question, ms = 3500) {
+  if (btn.dataset.armed) {
+    clearTimeout(+btn.dataset.armed); delete btn.dataset.armed;
+    btn.classList.remove('armed'); btn.textContent = btn.dataset.label;
+    return true;
+  }
+  btn.dataset.label = btn.textContent; btn.textContent = question; btn.classList.add('armed');
+  btn.dataset.armed = setTimeout(() => { delete btn.dataset.armed; btn.classList.remove('armed'); btn.textContent = btn.dataset.label; }, ms);
+  return false;
+}
+// Удаление фото из материалов — насовсем и из всех продуктов (Undo его не возвращает).
+// Если фото занято в другом продукте — сначала вопрос на самой кнопке ×
+function removePhoto(id, btn) {
+  if (otherUse.has(id) && btn && !confirmByClick(btn, `In ${otherUse.get(id)} — delete?`)) return;
   URL.revokeObjectURL(photos.get(id)?.url);
   photos.delete(id);
   library = library.filter(x => x !== id);
@@ -148,9 +161,10 @@ function removePhoto(id) {
   APP.sanitize();
   changed();
 }
-$('#libClearBtn')?.addEventListener('click', async () => {
+// Очистить материалы: удаляет все фото отовсюду и насовсем — поэтому подтверждение вторым кликом
+$('#libClearBtn')?.addEventListener('click', async e => {
   if (!library.length) return;
-  if (!confirm('Delete all materials? The photos will be removed from everything in Printables Studio — zine, box and strips.')) return;
+  if (!confirmByClick(e.currentTarget, `Delete all ${library.length} photos?`)) return;
   photos.forEach(p => URL.revokeObjectURL(p.url));
   photos.clear();
   library = [];
@@ -381,11 +395,21 @@ function cropMarks(ctx, it, k, bleed = 0) {
   ctx.restore();
 }
 
+/* ---------- Панели, которые можно закрыть ----------
+   Крестик справа в заголовке и кнопка Done в самом низу — одно и то же действие act. */
+const panelTitle = (title, act) => `<div class="zone-title label-row">${title}<button type="button" class="icon-btn panel-x" data-act="${act}" title="Close" aria-label="Close">×</button></div>`;
+const doneButton = act => `<div class="sec"><button class="btn block" data-act="${act}">Done</button></div>`;
+
 /* ---------- Раскладка на лист ----------
-   Прямоугольники «полками»: ряд за рядом слева направо; длинная сторона — вертикально, если так влезает.
+   Прямоугольники «полками»: ряд за рядом слева направо; каждый — стоя или лёжа, как влезает в текущий ряд.
    items — [{ w, h, copies, …любые поля }]; P — { w, h, margin, gap } в мм.
    Результат: pages — [[{ …item, x, y, w, h, rot }]] (rot — повёрнут на 90°), skipped — номера (с 1) не влезших. */
+// Пробует две привычки — сначала «стоя» и сначала «лёжа» — и берёт вариант с меньшим числом листов
 function packShelves(items, P) {
+  const a = packShelvesPref(items, P, true), b = packShelvesPref(items, P, false);
+  return b.pages.length < a.pages.length ? b : a;
+}
+function packShelvesPref(items, P, portrait) {
   const UW = P.w - 2 * P.margin, UH = P.h - 2 * P.margin, pages = [], skipped = [];
   let page = null, x = 0, y = 0, rowH = 0;
   // место в текущем ряду или в новом ряду ниже; null — на этом листе не помещается
@@ -395,7 +419,8 @@ function packShelves(items, P) {
     return ny + h > UH + 0.01 ? null : { nx, ny, nr };
   };
   items.forEach((it, i) => {
-    const sizes = [[Math.min(it.w, it.h), Math.max(it.w, it.h)], [Math.max(it.w, it.h), Math.min(it.w, it.h)]].filter(([w, h]) => w <= UW && h <= UH);
+    const tall = [Math.min(it.w, it.h), Math.max(it.w, it.h)], wide = [tall[1], tall[0]];
+    const sizes = (portrait ? [tall, wide] : [wide, tall]).filter(([w, h]) => w <= UW && h <= UH);
     if (!sizes.length) { skipped.push(i + 1); return; }
     for (let c = 0; c < (it.copies ?? 1); c++) {
       let w, h, at = null;

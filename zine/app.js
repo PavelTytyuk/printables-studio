@@ -165,9 +165,7 @@ function mergeAll() {
     plans.push(zs);
   }
   if (!plans.length) return;
-  // фото, которым не останется места, возвращаются в материалы — предупредим
-  const dropped = plans.reduce((n, zs) => n + Math.max(0, zs.filter(z => z.photo).length - 1), 0);
-  if (dropped && !confirm(`Merge all? ${dropped} photo(s) will be taken out of the zine (they stay in Materials).`)) return;
+  // фото, которым не останется места, возвращаются в материалы (Undo вернёт всё как было)
   for (const zs of plans) {
     const keep = zs.find(z => z.photo);
     const nz = newZone(zs.flatMap(z => z.cells).sort((a, b) => cellOrder(a) - cellOrder(b)));
@@ -309,7 +307,7 @@ function renderPanel() {
       <li>Select the cover to edit its title, issue and date</li></ul></div>`;
   } else if (zs.length === 1) {
     const z = zs[0];
-    html += `<div class="sec"><div class="zone-title">${esc(zoneTitle(z))}</div>
+    html += `<div class="sec">${panelTitle(esc(zoneTitle(z)), 'deselect')}
       <p class="note">${z.cells.length > 1 ? `Merged cells: ${z.cells.length}` : 'Single cell'} · ${zoneDown(z) ? 'printed upside down' : 'printed upright'}</p>
       ${z.photo ? '' : '<button class="btn block" data-act="upload">Upload photo</button>'}
       ${z.photo ? `<label class="f">Zoom<input type="range" min="1" max="5" step="0.01" value="${z.zoom}" data-act="zoom"></label>
@@ -322,7 +320,7 @@ function renderPanel() {
       <p class="note">To merge, Shift-click neighbouring pages (on a phone: long-press a cell, then tap the others).</p></div>`;
   } else {
     const chk = mergeCheck(zs);
-    html += `<div class="sec"><div class="zone-title">Selected: ${zs.length}</div>
+    html += `<div class="sec">${panelTitle(`Selected: ${zs.length}`, 'deselect')}
       <button class="btn primary block" data-act="merge" ${chk.ok ? '' : 'disabled'}>Merge into one zone</button>
       ${chk.ok ? '<p class="note">The photo will fill the whole zone with no white gaps.</p>' : `<p class="note warn">${esc(chk.reason)}</p>`}</div>`;
   }
@@ -344,6 +342,7 @@ function renderPanel() {
       <option value="right" ${cv.titleAlign === 'right' ? 'selected' : ''}>right</option></select></label>
     <div class="row"><label class="f">Size<input type="range" min="5" max="20" step="0.5" value="${cv.size}" data-cv="size"></label>
     <label class="f">Color<input type="color" value="${esc(cv.color)}" data-cv="color"></label></div></div>`;
+  if (zs.length) html += doneButton('deselect'); // выбраны ячейки — внизу Done, как крестик в заголовке
   $('#panel').innerHTML = html;
 }
 
@@ -376,7 +375,7 @@ function foldDiagram() {
 
 // Настройки печати и скачивание PDF (зин) / PDF и SVG (коробка)
 function renderPrintPanel() {
-  let html = `<div class="sec"><div class="zone-title label-row">Print<button type="button" class="icon-btn" data-act="closePrint" title="Close" aria-label="Close" style="margin-left:auto">×</button></div>`;
+  let html = `<div class="sec">${panelTitle('Print', 'closePrint')}`;
   if (state.mode === 'box') {
     const b = state.box;
     html += `${paperSelect()}<p class="note">The box net on one ${paper.name} sheet at 100% scale.</p>
@@ -429,6 +428,7 @@ function renderPrintPanel() {
       <label class="f">Y, mm<input type="number" min="-15" max="15" step="0.1" value="${pr.offY}" data-pr="offY"></label></div>
       <p class="note">The border shows right away on the sheets. The offset only applies to side 2 in the PDF: plus moves right/down, minus moves left/up. If side 2 printed 1 mm too far right, set X = −1.</p></div>`;
   }
+  html += doneButton('closePrint');
   $('#panel').innerHTML = html;
 }
 
@@ -436,6 +436,7 @@ $('#panel').addEventListener('click', e => {
   const act = e.target.closest('[data-act]')?.dataset.act;
   const z = selection.size === 1 ? zoneById([...selection][0]) : null;
   if (act === 'closePrint') { printPanel = false; renderPanel(); }
+  if (act === 'deselect') { selection.clear(); setMultiSelect(false); renderSheets(); renderPanel(); }
   if (act === 'downloadPdf') state.mode === 'box' ? exportBox('pdf') : exportZinePdf();
   if (act === 'downloadImages') exportZineImages();
   if (act === 'downloadSvg') exportBox('svg');

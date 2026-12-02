@@ -351,7 +351,6 @@ function outlineBBox() {
   return { x: b.x, y: b.y, w: b.width, h: b.height };
 }
 async function exportBox(kind) {
-  if (!state.box.photo && !confirm('The box has no photo. Export without a photo?')) return;
   $('#busy').hidden = false; $('#busyText').textContent = `Preparing ${kind.toUpperCase()}…`;
   try {
     await Promise.all(['700 20px "Ubuntu Sans"', '500 20px "Ubuntu Sans"'].map(f => document.fonts.load(f)));

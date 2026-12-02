@@ -152,7 +152,7 @@ function renderPanel() {
   let html = '';
   if (t) {
     const z = t.slot;
-    html += `<div class="sec"><div class="zone-title">Photo ${t.i + 1}</div>
+    html += `<div class="sec">${panelTitle(`Photo ${t.i + 1}`, 'deselect')}
       ${z.photo ? '' : '<button class="btn block" data-act="upload">Upload photo</button>'}
       ${z.photo ? `<label class="f">Zoom<input type="range" min="1" max="5" step="0.01" value="${z.zoom}" data-act="zoom"></label>
       <div class="row"><button class="btn" data-act="center">Reset framing</button><button class="btn" data-act="remove">Remove photo</button></div>
@@ -194,6 +194,7 @@ function renderPanel() {
     <p class="note">The caption area appears once you type a text or a date, or tick the box to leave blank space to write on by hand.</p></div>
     <div class="sec"><div class="row"><button class="btn" data-act="duplicate">Duplicate strip</button>
     <button class="btn" data-act="deleteStrip" ${state.strips.length > 1 ? '' : 'disabled'}>Delete strip</button></div></div>`;
+  if (t) html += doneButton('deselect'); // выбран кадр — внизу Done, как крестик в заголовке
   $('#panel').innerHTML = html;
   updateFrameNote();
 }
@@ -224,6 +225,7 @@ panel.addEventListener('click', e => {
   if (!act || e.target.matches('input[type=range]')) return;
   const s = activeStrip(), t = selected && findSlot(selected), z = t?.slot;
   if (act === 'closeExport') { exportPanel = false; renderPanel(); }
+  else if (act === 'deselect') { selected = null; renderSheets(); renderPanel(); }
   else if (act === 'dlActive') exportImages([s]);
   else if (act === 'dlAll') exportImages(state.strips);
   else if (act === 'dlA4') exportA4();
@@ -567,7 +569,7 @@ function renderExportPanel() {
   const x = state.exp, s = activeStrip(), n = state.strips.length;
   const empty = state.strips.reduce((a, st) => a + stripSlots(st).filter(z => !z.photo).length, 0);
   const inch = v => (v / 25.4).toFixed(2);
-  let html = `<div class="sec"><div class="zone-title">Export</div>
+  let html = `<div class="sec">${panelTitle('Export', 'closeExport')}
     ${empty ? `<p class="note warn">${empty} empty frame${empty === 1 ? '' : 's'} — they will stay blank.</p>` : ''}
     <label class="f">Export as<select data-ex="mode">${opt('images', x.mode, 'Separate images')}${opt('a4', x.mode, 'Sheet for printing (PDF)')}${opt('cricut', x.mode, 'Cricut Print Then Cut sheet (PNG)')}</select></label></div>`;
   if (x.mode === 'images') html += `<div class="sec">
@@ -598,7 +600,7 @@ function renderExportPanel() {
     <li>In Design Space: Upload → the PNG → “Complex” → save as <b>Print Then Cut</b>.</li>
     <li>Set the image size to the sheet size shown above (also in the file name).</li>
     <li>Make it: the Cricut cuts around every strip separately.</li></ol></div>`;
-  html += '<div class="sec"><button class="btn block" data-act="closeExport">Back to editing</button></div>';
+  html += doneButton('closeExport');
   $('#panel').innerHTML = html;
 }
 $('#exportBtn').addEventListener('click', () => {

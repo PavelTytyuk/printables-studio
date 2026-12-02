@@ -3,7 +3,6 @@
 /* ---------- Habit Tracker Studio: сетка-трекер привычек для бумаги или наклейки в журнал ----------
    Все размеры в мм. Сверху всегда 2 см под названия привычек (их можно вписать от руки),
    слева — подписи строк (дни, дни недели, недели или месяцы), дальше — сетка: колонка на привычку. */
-const DPI = 300;
 const HEADER = 20;
 const LIMITS = { w: [20, 290], rowH: [2, 20], rowsN: [1, 100] };
 const MAX_COLS = 31;
@@ -27,26 +26,16 @@ const TYPES = {
   custom: { name: 'Custom rows (no calendar)', rows: t => plain(range(t.rowsN)) },
 };
 const typeTitle = t => t.type === 'month' ? `${MONTH_NAMES[t.month - 1]} ${t.year}` : t.type === 'custom' ? `${t.rowsN} rows` : TYPES[t.type].name;
-// оттенки бумаги от белого к жёлтому — подогнать под тон страниц журнала
-const PAPER_TONES = ['#ffffff', '#fffdf8', '#fefbf1', '#fdf8e8', '#fcf5de', '#fbf1d3', '#f9edc7', '#f7e8ba', '#f4e2ab', '#f1db9b'];
-// толщина линий, мм: внутренние и внешняя рамка
-const LINE_WEIGHTS = { thin: { name: 'Thin', inner: 0.12, outer: 0.22 }, medium: { name: 'Medium', inner: 0.2, outer: 0.35 }, thick: { name: 'Thick', inner: 0.3, outer: 0.5 } };
-const strokeW = (t, outer) => (LINE_WEIGHTS[t.weight] || LINE_WEIGHTS.medium)[outer ? 'outer' : 'inner'];
-const LINE_COLORS = [['#bdb7ae', 'Light grey'], ['#8d877e', 'Grey'], ['#56514b', 'Dark grey'], ['#1f1d1a', 'Black'], ['#8a6a4f', 'Warm brown']];
-const INK = '#2b2724';
-const CRICUT_MAX = { w: 171.4, h: 234.9 }; // область Print Then Cut (6.75×9.25 in)
-
 /* ---------- Состояние ----------
    Трекеров может быть несколько (как стрипов): панель правит активный, при экспорте на лист они раскладываются вместе. */
 const newTracker = () => ({ id: uid(), type: 'month', month: new Date().getMonth() + 1, year: new Date().getFullYear(), weekStart: 'mon', weekdays: true,
   rowsN: 30, rowH: 5, square: true, w: 90, habits: Array(8).fill(''), paper: PAPER_TONES[0], line: LINE_COLORS[1][0], weight: 'medium' });
 const freshState = () => {
   const t = newTracker();
-  return { v: 2, trackers: [t], active: t.id, exp: { mode: 'images', format: 'png', copies: 1, marks: true, bleed: true, imgBleed: false } };
+  return { v: 2, trackers: [t], active: t.id, exp: exportFresh() };
 };
 let state = freshState();
 let exportPanel = false;
-const fmt = v => +(+v).toFixed(1);
 const isNarrow = () => matchMedia('(max-width: 1100px)').matches;
 const activeTracker = () => state.trackers.find(t => t.id === state.active) || state.trackers[0];
 const trackerById = id => state.trackers.find(t => t.id === id);
@@ -159,7 +148,6 @@ function renderSheets() {
 }
 
 /* ---------- Боковая панель ---------- */
-const opt = (v, cur, label = v) => `<option value="${v}" ${String(v) === String(cur) ? 'selected' : ''}>${label}</option>`;
 function renderPanel() {
   $('#exportBtn').classList.toggle('active', exportPanel);
   if (exportPanel) return renderExportPanel();
@@ -185,14 +173,7 @@ function renderPanel() {
     <div class="sec"><h3>Habits (columns)</h3><div class="habit-list">${names}</div>
     <button class="btn block" data-act="addHabit" ${cols < MAX_COLS ? '' : 'disabled'}>+ Add column</button>
     <p class="note">Drag ⋮⋮ to change the order. The top 2 cm are kept for the names — empty columns stay blank to label by hand.</p></div>
-    <div class="sec"><h3>Paper tone</h3>
-    <div class="swatches">${PAPER_TONES.map((c, i) => `<button type="button" class="swatch${c === t.paper ? ' active' : ''}" data-paper-tone="${c}" style="background:${c}" title="Tone ${i + 1} · ${c}" aria-label="Paper tone ${i + 1}">${i + 1}</button>`).join('')}</div>
-    <label class="f">Custom tone<input type="color" value="${esc(t.paper)}" data-t="paper"></label>
-    <button class="btn block" data-act="tones">Print tone test (PDF)</button>
-    <p class="note">Print the numbered tones at 100% on your printer and hold them against a journal page to pick the closest one.</p></div>
-    <div class="sec"><h3>Lines</h3>
-    <div class="row"><label class="f">Line colour<select data-t="line">${LINE_COLORS.map(([c, n]) => opt(c, t.line, n)).join('')}</select></label>
-    <label class="f">Line weight<select data-t="weight">${Object.entries(LINE_WEIGHTS).map(([id, x]) => opt(id, t.weight, x.name)).join('')}</select></label></div></div>
+    ${styleSections(t)}
     <div class="sec"><div class="row"><button class="btn" data-act="duplicate">Duplicate tracker</button>
     <button class="btn" data-act="deleteTracker" ${n > 1 ? '' : 'disabled'}>Delete tracker</button></div></div>`;
 }
@@ -213,13 +194,8 @@ panel.addEventListener('input', e => {
       t[key] = key === 'month' ? clamp(Math.round(v), 1, 12) : key === 'year' ? clamp(Math.round(v), 2000, 2100)
         : key === 'rowsN' ? Math.round(clamp(v, ...LIMITS.rowsN)) : clamp(v, ...LIMITS[key]);
     }
-  } else if (el.dataset.ex) {
-    const key = el.dataset.ex;
-    state.exp[key] = el.type === 'checkbox' ? el.checked : key === 'copies' ? Math.round(clamp(parseFloat(el.value) || 1, 1, 50)) : el.value;
-    if (key === 'mode' || key === 'format' || key === 'imgBleed') renderPanel(); else updatePack();
-    save();
-    return;
-  } else return;
+  } else if (handleExportInput(el)) return;
+  else return;
   renderSheets();
   const note = $('#cellNote');
   if (note) note.textContent = cellNote(layout(t));
@@ -234,13 +210,10 @@ panel.addEventListener('click', e => {
   if (tone) { activeTracker().paper = tone; changed(); return; }
   const act = e.target.closest('[data-act]')?.dataset.act;
   if (act === 'closeExport') { exportPanel = false; renderPanel(); }
-  else if (act === 'dlActive') exportImages([activeTracker()]);
-  else if (act === 'dlAll') exportImages(state.trackers);
-  else if (act === 'dlSheet') exportSheet();
+  else if (handlePrintAction(act)) return;
   else if (act === 'duplicate') addTracker(true);
   else if (act === 'addHabit') addHabit();
   else if (act === 'delHabit') { const t = activeTracker(); if (t.habits.length > 1) { t.habits.splice(+e.target.closest('[data-i]').dataset.i, 1); changed(); } }
-  else if (act === 'tones') exportTones();
   else if (act === 'deleteTracker') deleteTracker(activeTracker());
 });
 /* ---------- Колонки: добавить и перетащить ---------- */
@@ -389,135 +362,16 @@ function drawTracker(ctx, t, k) {
   }
   ctx.restore();
 }
-// Все трекеры (каждый — copies раз) раскладываются на листы вместе; поля 8 мм, промежуток 6 мм — с запасом под вылет
-const printSheet = () => ({ w: paper.w, h: paper.h, margin: 8, gap: 6 });
-function packSheet() {
-  const P = printSheet();
-  return { P, ...packShelves(state.trackers.map(t => { const L = layout(t); return { t, w: L.w, h: L.h, copies: state.exp.copies }; }), P) };
-}
-function packHtml() {
-  const { P, pages, skipped } = packSheet(), total = pages.reduce((a, p) => a + p.length, 0);
-  return `${pages.length ? `<div class="pack-diagram">${pages.map(pg => `<svg viewBox="0 0 ${P.w} ${P.h}">${pg.map(it => `<rect x="${it.x}" y="${it.y}" width="${it.w}" height="${it.h}"/>`).join('')}</svg>`).join('')}</div>
-    <p class="note">${total} tracker${total === 1 ? '' : 's'} on ${pages.length} sheet${pages.length === 1 ? '' : 's'}.</p>` : ''}
-    ${skipped.length ? `<p class="note warn">Tracker ${skipped.join(', ')} is larger than ${paper.name} paper (with 8 mm margins) and is left out.</p>` : ''}`;
-}
-function updatePack() { const el = $('#packBox'); if (el) el.innerHTML = packHtml(); }
-function renderExportPanel() {
-  const x = state.exp, a = activeTracker(), t = layout(a), n = state.trackers.length, inch = v => (v / 25.4).toFixed(2); // t — итоговый размер активного
-  const big = t.w > CRICUT_MAX.w || t.h > CRICUT_MAX.h;
-  let html = `<div class="sec"><div class="zone-title label-row">Export<button type="button" class="icon-btn" data-act="closeExport" title="Close" aria-label="Close" style="margin-left:auto">×</button></div>
-    <label class="f">Export as<select data-ex="mode">${opt('images', x.mode, 'Images (sticker / Cricut)')}${opt('sheet', x.mode, 'Sheet for printing (PDF)')}</select></label></div>`;
-  if (x.mode === 'images') html += `<div class="sec">
-    <label class="f">Format<select data-ex="format">${opt('png', x.format, 'PNG')}${opt('jpg', x.format, 'JPG')}</select></label>
-    <p class="note">One image per tracker at ${DPI} dpi, exactly its size, filled with the paper tone.</p>
-    ${bleedImgOption(x)}
-    <button class="btn primary block" data-act="dlActive">Download tracker ${n > 1 ? state.trackers.indexOf(a) + 1 : ''}</button>
-    ${n > 1 ? `<button class="btn block" data-act="dlAll">Download all ${n} trackers (ZIP)</button>` : ''}</div>
-    <div class="sec"><h3>Cricut (Print Then Cut)</h3>
-    ${big ? `<p class="note warn">Print Then Cut fits up to 171 × 234 mm (6.75 × 9.25 in) — make the tracker smaller or print the PDF sheet.</p>` : ''}
-    <ol class="steps">
-    <li>In Design Space: Upload → the image → “Complex” → save as <b>Print Then Cut</b>.</li>
-    ${x.imgBleed ? '<li class="warn">Turn the bleed off for Cricut — Design Space adds its own.</li>' : ''}
-    <li>Set the size to <b>${fmt(t.w)} × ${fmt(t.h)} mm</b> (${inch(t.w)} × ${inch(t.h)} in) — it is also in the file name.</li>
-    <li>Print on sticker paper and let the Cricut cut it out.</li></ol></div>`;
-  else html += `<div class="sec">
-    ${paperSelect()}
-    <label class="f">Copies of each tracker<input type="number" min="1" max="50" step="1" value="${x.copies}" data-ex="copies"></label>
-    <label class="f check"><input type="checkbox" data-ex="marks" ${x.marks ? 'checked' : ''}> Crop marks at the corners</label>
-    ${bleedSheetOption(x)}
-    <div id="packBox">${packHtml()}</div>
-    <p class="note">All trackers share the sheets. Print at 100% (“actual size”), without “fit to page”, then cut along the marks.</p>
-    <button class="btn primary block" data-act="dlSheet">Download PDF</button></div>`;
-  $('#panel').innerHTML = html;
-}
+// Что print-kit.js знает о трекерах: список, размер, отрисовка, имя файла
+const PRINT = {
+  noun: 'tracker', zip: 'habit-trackers',
+  list: () => state.trackers, active: () => activeTracker(),
+  size: t => layout(t),
+  draw: (ctx, t, k) => drawTracker(ctx, t, k),
+  fileBase: t => fileBase(t),
+};
 const trackerName = t => t.type === 'month' ? `${t.year}-${String(t.month).padStart(2, '0')}` : t.type === 'custom' ? `${t.rowsN}-rows` : t.type;
 const fileBase = t => { const L = layout(t); return `habit-tracker_${trackerName(t)}_${fmt(L.w)}x${fmt(L.h)}mm`; };
-// Трекер в итоговом размере → canvas, с вылетом bleed мм по краям. Вылет — только тон бумаги:
-// рамка лежит на линии реза, растягивать края (addBleed) нельзя — вышла бы полоса цвета линий
-function trackerCanvas(t, bleed) {
-  const L = layout(t), k = DPI / 25.4, bp = Math.round(bleed * k), cv = document.createElement('canvas');
-  cv.width = Math.round(L.w * k) + 2 * bp; cv.height = Math.round(L.h * k) + 2 * bp;
-  const ctx = cv.getContext('2d');
-  ctx.fillStyle = t.paper; ctx.fillRect(0, 0, cv.width, cv.height);
-  ctx.translate(bp, bp);
-  drawTracker(ctx, t, k);
-  return cv;
-}
-function exportImages(list) {
-  const jpg = state.exp.format === 'jpg', b = state.exp.imgBleed ? BLEED : 0;
-  return busy('Preparing images…', async () => {
-    const files = [];
-    for (const t of list) {
-      const blob = await withDpi(await canvasBlob(trackerCanvas(t, b), jpg ? 'image/jpeg' : 'image/png', 0.95), DPI);
-      files.push({ blob, name: `${fileBase(t)}${list.length > 1 ? `_${state.trackers.indexOf(t) + 1}` : ''}${b ? `_bleed${b}mm` : ''}.${jpg ? 'jpg' : 'png'}` });
-    }
-    await downloadFiles(files, 'habit-trackers.zip');
-  });
-}
-function exportSheet() {
-  const { P, pages } = packSheet(), k = DPI / 25.4, b = state.exp.bleed ? BLEED : 0, bp = Math.round(b * k);
-  if (!pages.length) return;
-  return busy('Preparing PDF…', async () => {
-    const drawn = new Map(), out = []; // копии одного трекера одинаковые — рисуем каждый один раз
-    for (const pg of pages) {
-      const cv = document.createElement('canvas');
-      cv.width = Math.round(P.w * k); cv.height = Math.round(P.h * k);
-      const ctx = cv.getContext('2d');
-      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cv.width, cv.height);
-      for (const it of pg) {
-        if (!drawn.has(it.t)) drawn.set(it.t, trackerCanvas(it.t, b));
-        ctx.save(); ctx.translate(it.x * k, it.y * k);
-        if (it.rot) { ctx.translate(it.w * k, 0); ctx.rotate(Math.PI / 2); }
-        ctx.drawImage(drawn.get(it.t), -bp, -bp);
-        ctx.restore();
-      }
-      if (state.exp.marks) pg.forEach(it => cropMarks(ctx, it, k, b));
-      out.push({ bytes: new Uint8Array(await (await canvasBlob(cv, 'image/jpeg', 0.93)).arrayBuffer()), W: cv.width, H: cv.height });
-    }
-    const name = state.trackers.length > 1 ? 'habit-trackers' : fileBase(state.trackers[0]);
-    download(makePdf(out), `${name}_${paper.name}.pdf`);
-  });
-}
-
-/* ---------- Пробный лист тонов бумаги ----------
-   Нумерованные плашки всех тонов (и свой тон активного трекера, если он не из списка) с кусочком сетки
-   в цвете и толщине линий активного трекера — чтобы по отпечатку выбрать тон, ближе всего к бумаге журнала. */
-function exportTones() {
-  const t = activeTracker(), k = DPI / 25.4, P = { w: paper.w, h: paper.h };
-  const tones = PAPER_TONES.map((c, i) => ({ c, label: `Tone ${i + 1}` }));
-  if (!PAPER_TONES.includes(t.paper)) tones.push({ c: t.paper, label: 'Custom' });
-  const cols = 2, m = 12, gap = 6, top = 26, cw = (P.w - 2 * m - gap) / cols, rows = Math.ceil(tones.length / cols);
-  const ch = Math.min(45, (P.h - top - m - (rows - 1) * gap) / rows);
-  return busy('Preparing tone test…', async () => {
-    const cv = document.createElement('canvas');
-    cv.width = Math.round(P.w * k); cv.height = Math.round(P.h * k);
-    const ctx = cv.getContext('2d');
-    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cv.width, cv.height);
-    ctx.scale(k, k);
-    ctx.fillStyle = INK; ctx.textBaseline = 'alphabetic';
-    ctx.font = '700 5px "Ubuntu Sans", sans-serif'; ctx.fillText('Paper tone test', m, 16);
-    ctx.font = '500 3px "Ubuntu Sans", sans-serif';
-    ctx.fillText('Print at 100% (actual size). Hold each tone against your journal page and pick the closest number.', m, 21.5);
-    tones.forEach(({ c, label }, i) => {
-      const x = m + (i % cols) * (cw + gap), y = top + Math.floor(i / cols) * (ch + gap);
-      ctx.fillStyle = c; ctx.fillRect(x, y, cw, ch);
-      // кусочек сетки 5 мм в цвете и толщине линий трекера
-      ctx.strokeStyle = t.line; ctx.lineCap = 'square';
-      const gx = x + cw * 0.45, gy = y + 4, gw = cw * 0.55 - 4, gh = ch - 8, step = 5;
-      for (let v = 0; v <= Math.floor(gw / step); v++) { ctx.lineWidth = strokeW(t, false); ctx.beginPath(); ctx.moveTo(gx + v * step, gy); ctx.lineTo(gx + v * step, gy + Math.floor(gh / step) * step); ctx.stroke(); }
-      for (let h = 0; h <= Math.floor(gh / step); h++) { ctx.lineWidth = strokeW(t, false); ctx.beginPath(); ctx.moveTo(gx, gy + h * step); ctx.lineTo(gx + Math.floor(gw / step) * step, gy + h * step); ctx.stroke(); }
-      ctx.fillStyle = INK;
-      ctx.font = '700 9px "Ubuntu Sans", sans-serif'; ctx.fillText(label === 'Custom' ? '★' : String(i + 1), x + 4, y + 12);
-      ctx.font = '500 3.2px "Ubuntu Sans", sans-serif'; ctx.fillText(label, x + 4, y + ch - 8);
-      ctx.fillText(c.toUpperCase(), x + 4, y + ch - 4);
-      // тонкая серая рамка — чтобы границы светлых плашек были видны на белом листе
-      ctx.strokeStyle = 'rgba(0,0,0,.25)'; ctx.lineWidth = 0.15; ctx.strokeRect(x, y, cw, ch);
-    });
-    const bytes = new Uint8Array(await (await canvasBlob(cv, 'image/jpeg', 0.97)).arrayBuffer());
-    download(makePdf([{ bytes, W: cv.width, H: cv.height }]), `paper-tones_${paper.name}.pdf`);
-  });
-}
-
 /* ---------- Запуск (хранение и Undo — в shared.js) ---------- */
 async function init() {
   const saved = await loadStudio();

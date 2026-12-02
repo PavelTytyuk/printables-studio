@@ -314,3 +314,67 @@ body.habit-app { grid-template-rows: var(--header) 1fr; }
 .habit-row.dragging { opacity: .6; }
 .habit-row.dragging .grip { cursor: grabbing; }
 .swatch { font: inherit; font-size: 11px; color: #8a8378; }
+
+/* ---------- Booster Studio ---------- */
+.booster-bar { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 18px 0; flex-wrap: wrap; }
+.booster-app .sheets { align-items: safe center; justify-content: safe center; }
+.booster-app .bface-col { margin: auto; }
+.zoom-bar button { min-width: 36px; padding: 6px 10px; }
+.zoom-bar #zoomOut { font-variant-numeric: tabular-nums; }
+.bfaces { display: flex; gap: 14px; align-items: flex-start; margin: auto; }
+.bface-col { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.bface, .bsheet { position: relative; box-shadow: 0 1px 2px rgba(0,0,0,.08), 0 8px 24px rgba(0,0,0,.10); background: #fff; flex: 0 0 auto; touch-action: none; }
+.bface.focus { outline: 2px solid var(--sel); outline-offset: 4px; }
+.bface canvas, .bface svg, .bsheet canvas, .bsheet svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.bface svg [data-el] { cursor: move; }
+.bface .guides, .bsheet svg { pointer-events: none; }
+.g-zone { fill: rgba(255,255,255,.28); stroke: none; }
+.g-seam { fill: rgba(47,111,237,.10); stroke: none; }
+.g-line { stroke: rgba(47,111,237,.9); stroke-width: .25; stroke-dasharray: 1.2 .8; fill: none; }
+.g-label { font: 500 2.4px 'Ubuntu Sans', sans-serif; fill: rgba(31,29,26,.75); text-anchor: middle; paint-order: stroke; stroke: rgba(255,255,255,.8); stroke-width: .6px; }
+.sel-box { fill: none; stroke: var(--sel); stroke-width: 1.5px; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; pointer-events: none; }
+.sel-handle { fill: #fff; stroke: var(--sel); stroke-width: 2px; vector-effect: non-scaling-stroke; cursor: nwse-resize; }
+.seg.wide { width: 100%; }
+.seg.wide button { flex: 1; }
+.tpl-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.tpl-btn { font: inherit; font-size: 10px; color: var(--muted); background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 4px; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 3px; }
+.tpl-btn canvas { width: 30px; height: 40px; border-radius: 3px; }
+.tpl-btn.active { border-color: var(--sel); box-shadow: 0 0 0 1px var(--sel); color: var(--ink); }
+.panel textarea { font: inherit; font-size: 14px; width: 100%; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; resize: vertical; }
+@media (max-width: 1100px) { .booster-bar { padding: 8px 12px 0; } .bfaces { gap: 8px; } }
+/* Booster Studio: правка надписи прямо на обёртке */
+.text-edit { position: absolute; z-index: 3; margin: 0; box-sizing: border-box; background: transparent; border: 1.5px dashed var(--sel); border-radius: 2px;
+  outline: none; resize: none; overflow: hidden; white-space: pre; line-height: 1.18; transform-origin: center; caret-color: var(--sel); paint-order: stroke fill; }
+.geo-box summary { cursor: pointer; font-size: 13px; color: var(--muted); padding: 2px 0; }
+.geo-box[open] summary { margin-bottom: 8px; }
+.geo-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.geo-box .btn { margin-top: 6px; }
+/* Booster Studio: все бустеры в ряд; переключатель номеров — только на узком экране */
+.bface.active { outline: 2px solid var(--sel); outline-offset: 5px; }
+.bface-col.add-col { align-self: center; }
+@media (min-width: 1101px) { #boosterSeg, #cardSeg { visibility: hidden; } }
+/* Card Studio: углы карты скруглены (в превью) */
+.bface.card canvas { border-radius: inherit; }
+@media (max-width: 1100px) {
+  .booster-app .bface-col { flex: 0 0 100%; scroll-snap-align: center; justify-content: center; margin: 0; }
+  .booster-app .bface-col.add-col { display: none; }
+  .bface.active { outline: none; }
+}
+
+/* крестик закрытия в заголовке панели */
+.panel .panel-x { margin-left: auto; font-size: 18px; }
+
+/* подтверждение вторым кликом: кнопка на пару секунд становится красной с вопросом */
+.btn.armed { background: #c62828; border-color: #c62828; color: #fff; }
+.thumb .del.armed { display: block; width: auto; padding: 0 7px; border-radius: 10px; background: #c62828; color: #fff; font-size: 11px; white-space: nowrap; opacity: 1; }
+
+/* design kit: фигуры в разделе Add и пустая картинка-элемент */
+.panel .shape-row { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.panel .shape-row .btn { padding: 6px 0; font-size: 16px; }
+.img-empty { fill: rgba(255,255,255,.55); stroke: var(--sel); stroke-width: .4; stroke-dasharray: 1.5 1; }
+.img-empty-t { font: 500 3px 'Ubuntu Sans', sans-serif; fill: var(--sel); text-anchor: middle; pointer-events: none; }
+
+/* Booster Studio: вид «как упакован» */
+.bpack { display: flex; align-items: flex-start; padding: 6px; border-radius: 6px; cursor: pointer; }
+.bpack canvas { box-shadow: 0 2px 4px rgba(0,0,0,.12), 0 10px 26px rgba(0,0,0,.14); border-radius: 1px; }
+.bpack.active { outline: 2px solid var(--sel); outline-offset: 2px; }
