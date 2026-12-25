@@ -137,7 +137,7 @@ const DESIGN = {
   items, active: activeItem,
   activate(id) { state.active = id; lastTarget = 'bg'; layoutMsg = null; },
   newAt: () => { const S = cardSize(); return { x: S.w / 2, y: S.h / 2 }; },
-  bounds: () => { const S = cardSize(); return { x: 0, y: 0, w: S.w, h: S.h }; },
+  bounds: () => { const S = cardSize(); return { x: 0, y: 0, w: S.w, h: S.h, r: CORNER }; },
   bgSize: it => windowRect(it),
   restore: s => restoreState(s), projectName: 'deck',
   underClip: it => it.frame.on ? { ...windowRect(it), r: Math.min(it.frame.radius, windowRect(it).w / 2, windowRect(it).h / 2) } : null,
@@ -157,6 +157,7 @@ const DESIGN = {
 
 /* ---------- Отрисовка (одна для превью и печати) ---------- */
 // Карта целиком, с вылетом BLEED за край: рамка на всю площадь, картинка — в её окне, сверху элементы
+// withEls: true — все элементы, 'under' — только те, что под рамкой (превью: остальные рисует SVG)
 function drawCard(c, it, imgFor, withEls = true) {
   const S = cardSize(), full = { x: -BLEED, y: -BLEED, w: S.w + 2 * BLEED, h: S.h + 2 * BLEED };
   c.save(); c.beginPath(); c.rect(full.x, full.y, full.w, full.h); c.clip();
@@ -169,7 +170,7 @@ function drawCard(c, it, imgFor, withEls = true) {
     if (withEls) for (const el of it.els) if (el.under) drawEl(c, el, imgFor);
     c.restore();
   } else drawBg(c, it.bg, full, imgFor);
-  if (withEls) for (const el of it.els) if (!el.under || !it.frame.on) drawEl(c, el, imgFor);
+  if (withEls === true) for (const el of it.els) if (!el.under || !it.frame.on) drawEl(c, el, imgFor);
   c.restore();
 }
 // карта на холсте печати: размер с вылетом, k — px на мм
@@ -203,7 +204,7 @@ function renderSheets() {
   list.forEach(it => {
     const cv = faceOf(it.id).querySelector('canvas'), kk = cv.width / S.w, c = cv.getContext('2d');
     c.scale(kk, kk);
-    drawCard(c, it, previewImg, false);
+    drawCard(c, it, previewImg, 'under');
   });
   viewScaleNow = k;
   if (narrow) sheets.scrollLeft = list.indexOf(act) * sheets.clientWidth;

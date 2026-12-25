@@ -443,8 +443,10 @@ function itemElsSvg(item, k) {
   // элементы обрезаются по краю поверхности (как при печати), рамка выделения — нет
   // элементы «под рамкой» (у карт) видны только в окне картинки — рамка лежит поверх них
   const B = DESIGN.bounds(item), U = DESIGN.underClip?.(item), under = U ? item.els.filter(e => e.under) : [], over = U ? item.els.filter(e => !e.under) : item.els;
-  const underSvg = under.length ? `<clipPath id="under-${item.id}"><rect x="${U.x}" y="${U.y}" width="${U.w}" height="${U.h}" rx="${U.r}"/></clipPath><g clip-path="url(#under-${item.id})">${under.map(elSvg).join('')}</g>` : '';
-  return `<clipPath id="surf-${item.id}"><rect x="${B.x}" y="${B.y}" width="${B.w}" height="${B.h}"/></clipPath><g clip-path="url(#surf-${item.id})">${underSvg}${over.map(elSvg).join('')}</g>`
+  // их рисует холст продукта вместе с рамкой (как при печати, без щели на стыке), здесь — прозрачные, чтобы их можно было схватить
+  const underSvg = under.length ? `<clipPath id="under-${item.id}"><rect x="${U.x}" y="${U.y}" width="${U.w}" height="${U.h}" rx="${U.r}"/></clipPath><g clip-path="url(#under-${item.id})" opacity="0">${under.map(elSvg).join('')}</g>` : '';
+  // B.r — скругление углов поверхности в превью (у карт)
+  return `<clipPath id="surf-${item.id}"><rect x="${B.x}" y="${B.y}" width="${B.w}" height="${B.h}" rx="${B.r || 0}"/></clipPath><g clip-path="url(#surf-${item.id})">${underSvg}${over.map(elSvg).join('')}</g>`
     + (sel && sel.id !== editing ? selSvg(sel, k) : '');
 }
 function beginRebuild() {
