@@ -200,7 +200,7 @@ function renderPanel() {
     <div class="geo-grid">${GEO_KEYS.map(([key, label]) => `<label class="f">${label}<input type="number" min="0" max="200" step="0.1" value="${fmt(geo(b.model)[key])}" data-geo="${key}"></label>`).join('')}</div>
     <p class="note">${(() => { const G = geo(b.model); return `Wrapper ${fmt(G.W)} × ${fmt(G.H)} mm${G.sheet === 'strip' ? ` on a full-width ${paper.name} strip ${fmt(G.H)} mm tall` : ` on a half ${paper.name} sheet`}.`; })()} Changes apply to every ${MODELS[b.model].name.split(' ·')[0]} booster.</p>
     <button class="btn block" data-act="geoReset" ${state.geo?.[b.model] ? '' : 'disabled'}>Reset to default sizes</button></details></div>
-    ${bgPanel(b.bg, 'Background · whole wrapper', { move: 'Drag the background to reframe it; scroll wheel to zoom.', pick: 'Click a photo in Materials below (or drop one onto the wrapper) to use it as the background.' })}
+    ${bgPanel(b.bg, 'Background · whole wrapper', { move: 'Drag the background to reframe it; scroll wheel to zoom.', pick: 'Click a photo in Materials below (or drop one onto the wrapper) to put it on top of the background.' })}
     ${addSection('New items appear on the front. Click an item to edit it, drag to move, drag the round handle to resize. The front may shift a little when packing — keep important things away from its edges.')}
     <div class="sec"><div class="row"><button class="btn" data-act="dupBooster">Duplicate booster</button>
     <button class="btn" data-act="delBooster" ${n > 1 ? '' : 'disabled'}>Delete booster</button></div></div>`;
@@ -412,7 +412,7 @@ async function init() {
         const { face: _, ...rest } = el;
         return { ...rest, x };
       });
-      return { id: b.id, model, bg: { ...newBg(), ...(b.bg || b.front) }, els };
+      return { id: b.id, model, bg: { ...newBg(), ...upgradePaint(b.bg || b.front) }, els };
     }) };
     if (!state.boosters.some(b => b.id === state.active)) state.active = state.boosters[0].id;
     APP.sanitize();

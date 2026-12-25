@@ -135,13 +135,13 @@ function renderPanel() {
     <label class="f">Card size (whole deck)<select data-c="size">${Object.entries(SIZES).map(([id, s]) => opt(id, state.size, s.name)).join('')}</select></label>
     <label class="f check"><input type="checkbox" id="guidesToggle" ${guides ? 'checked' : ''}> Show safe area (not printed)</label>
     <p class="note">Keep text inside the dashed safe area — the cut can be off by a millimetre or two.</p></div>
-    ${bgPanel(it.bg, 'Picture', { move: 'Drag the picture to reframe it; scroll wheel to zoom.', pick: 'Click a photo in Materials below, or drop one onto the picture.' })}
+    ${bgPanel(it.bg, 'Background', { move: 'Drag the picture to reframe it; scroll wheel to zoom.', pick: 'Click a photo in Materials below, or drop one onto the card.' })}
     <div class="sec"><h3>Frame</h3>
     <label class="f check"><input type="checkbox" data-cf="on" ${f.on ? 'checked' : ''}> Frame around the picture</label>
     ${f.on ? `<label class="f">Frame width, mm<input type="range" min="0.5" max="15" step="0.25" value="${f.width}" data-cf="width"></label>
     <label class="f">Picture corner radius<input type="range" min="0" max="10" step="0.25" value="${f.radius}" data-cf="radius"></label>
     ${isBack(it) ? '' : '<button class="btn" data-act="frameAll">Use this frame on all cards</button>'}` : ''}</div>
-    ${f.on ? bgPanel(f.paint, 'Frame fill', { move: 'Use zoom, rotate and flip above to frame the photo.', pick: 'Choose Photo here, then click a photo in Materials — or drop one onto the frame.' }, 'cframe') : ''}
+    ${f.on ? bgPanel(f.paint, 'Frame fill', { move: 'Use zoom, rotate and flip above to frame the photo.', pick: 'Click in this section, then click a photo in Materials — or drop one onto the frame.' }, 'cframe') : ''}
     ${addSection('A box is a rounded panel behind text — color, template or photo. Click an item to edit it, drag to move, drag the round handle to resize.')}
     ${isBack(it) ? '' : `<div class="sec"><div class="row"><button class="btn" data-act="dupCard">Duplicate card</button>
     <button class="btn" data-act="delCard" ${n > 1 ? '' : 'disabled'}>Delete card</button></div></div>`}`;
@@ -201,13 +201,13 @@ function addCard(copyAll) {
 }
 // Автозаполнение, как в зине: каждая фотография из Materials, которой ещё нет на картах, — картинкой карты.
 // Сначала заполняются карты без картинки, на остальные фото создаются новые карты по образцу текущей
-const setPicture = (c, id) => { c.bg = { ...c.bg, kind: 'photo', photo: id, ...focusFor(id), zoom: 1, rot: 0, mirror: false, angle: 0 }; };
+const setPicture = (c, id) => { c.bg = { ...c.bg, photo: id, ...focusFor(id), zoom: 1, rot: 0, mirror: false, angle: 0 }; };
 function autofill() {
-  const used = new Set(state.cards.map(c => c.bg.kind === 'photo' && c.bg.photo).filter(Boolean));
+  const used = new Set(state.cards.map(c => c.bg.photo).filter(Boolean));
   const free = library.filter(id => photos.has(id) && !used.has(id));
   if (!free.length) return;
   const model = isBack(activeItem()) ? state.cards[state.cards.length - 1] : activeItem();
-  for (const c of state.cards) if (free.length && (c.bg.kind !== 'photo' || !c.bg.photo)) setPicture(c, free.shift());
+  for (const c of state.cards) if (free.length && !c.bg.photo) setPicture(c, free.shift());
   for (const id of free) {
     const c = JSON.parse(JSON.stringify(model));
     c.id = uid(); c.els.forEach(el => { el.id = uid(); });
@@ -435,7 +435,7 @@ const INK_DARK = '#1f1d1a';
 async function init() {
   const saved = await loadStudio();
   if (saved?.v === 1 && saved.cards?.length) {
-    const f = freshState(), fix = c => ({ ...c, bg: { ...newBg(), ...c.bg }, frame: { ...newCardFrame(), ...c.frame, paint: { ...newBg(), ...c.frame?.paint } }, els: (c.els || []).map(upgradeEl) });
+    const f = freshState(), fix = c => ({ ...c, bg: { ...newBg(), ...upgradePaint(c.bg) }, frame: { ...newCardFrame(), ...c.frame, paint: { ...newBg(), ...upgradePaint(c.frame?.paint) } }, els: (c.els || []).map(upgradeEl) });
     state = { ...f, size: saved.size in SIZES ? saved.size : 'poker', active: saved.active, exp: { ...f.exp, ...saved.exp },
       back: fix({ ...saved.back, id: 'back' }), cards: saved.cards.map(fix) };
     if (!items().some(c => c.id === state.active)) state.active = state.cards[0].id;

@@ -82,6 +82,7 @@ body { display: grid; grid-template-rows: var(--header) 1fr var(--lib); overflow
   display: flex; flex-direction: column; gap: 18px; font-size: 14px;
 }
 .panel h3 { margin: 0 0 8px; font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.panel h4.sub { margin: 14px 0 6px; padding-top: 10px; border-top: 1px dashed var(--line, #ddd); font-size: 12px; font-weight: 600; color: var(--muted); }
 .panel .sec { display: flex; flex-direction: column; gap: 8px; }
 .panel .row { display: flex; gap: 8px; }
 .panel .row > * { flex: 1; min-width: 0; }
@@ -378,3 +379,8 @@ body.habit-app { grid-template-rows: var(--header) 1fr; }
 .bpack { display: flex; align-items: flex-start; padding: 6px; border-radius: 6px; cursor: pointer; }
 .bpack canvas { box-shadow: 0 2px 4px rgba(0,0,0,.12), 0 10px 26px rgba(0,0,0,.14); border-radius: 1px; }
 .bpack.active { outline: 2px solid var(--sel); outline-offset: 2px; }
+.tile-pick { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.tile-pick button { width: 44px; height: 44px; padding: 0; border: 2px solid var(--line); border-radius: 6px; background: #fff; cursor: pointer; overflow: hidden; }
+.tile-pick button.active { border-color: var(--accent, #d4572a); }
+.tile-pick img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.linkish { border: 0; background: none; padding: 0; color: var(--accent, #d4572a); text-decoration: underline; cursor: pointer; font: inherit; }

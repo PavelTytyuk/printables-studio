@@ -36,59 +36,164 @@ const FONTS = {
 };
 const fontWeight = el => { const F = FONTS[el.font] || FONTS['Ubuntu Sans']; return el.bold && F.b ? F.b : F.w; };
 
-/* ---------- Шаблоны фона: рисуются в мм по прямоугольнику R двумя цветами ---------- */
+/* ---------- Шаблоны фона: рисуются в мм по прямоугольнику R двумя цветами ----------
+   o — настройки краски: s — размер узора, cx/cy — центр (в мм), a — угол (рад, для шаблонов, что крутят сами),
+   seed — раскладка россыпи, img/p — картинка для плитки. p у шаблона — какие настройки показывать:
+   s — размер, a — угол (кроме own — поворачивает drawTemplate), c — центр, r — «перемешать».
+   Россыпь — от seed, поэтому в превью и при печати одна и та же. */
+const rng = seed => () => { seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+const fillAll = (c, R, col) => { c.fillStyle = col; c.fillRect(R.x, R.y, R.w, R.h); };
+const star4 = (c, x, y, r) => { c.beginPath(); for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4, q = i % 2 ? r * 0.28 : r; c.lineTo(x + q * Math.sin(a), y - q * Math.cos(a)); } c.closePath(); c.fill(); };
 const TEMPLATES = {
-  rays: { name: 'Sunburst', draw(c, R, c1, c2) {
-    c.fillStyle = c1; c.fillRect(R.x, R.y, R.w, R.h);
-    const cx = R.x + R.w / 2, cy = R.y + R.h * 0.42, rad = Math.hypot(R.w, R.h), n = 28;
+  rays: { name: 'Sunburst', p: 'sac', own: true, c0: [0.5, 0.42], draw(c, R, c1, c2, o) {
+    fillAll(c, R, c1);
+    const rad = Math.hypot(R.w, R.h) * 1.5, n = 2 * Math.max(3, Math.round(14 / o.s));
     c.fillStyle = c2;
-    for (let i = 0; i < n; i += 2) { c.beginPath(); c.moveTo(cx, cy); c.arc(cx, cy, rad, i / n * 2 * Math.PI, (i + 1) / n * 2 * Math.PI); c.closePath(); c.fill(); }
+    for (let i = 0; i < n; i += 2) { c.beginPath(); c.moveTo(o.cx, o.cy); c.arc(o.cx, o.cy, rad, o.a + i / n * 2 * Math.PI, o.a + (i + 1) / n * 2 * Math.PI); c.closePath(); c.fill(); }
   } },
-  gradient: { name: 'Gradient', draw(c, R, c1, c2) {
-    const g = c.createLinearGradient(0, R.y, 0, R.y + R.h); g.addColorStop(0, c1); g.addColorStop(1, c2);
+  gradient: { name: 'Gradient', p: 'a', own: true, draw(c, R, c1, c2, o) {
+    // направление: 0° — сверху вниз; длина — во всю область при любом угле
+    const sx = -Math.sin(o.a), sy = Math.cos(o.a), half = Math.abs(sx) * R.w / 2 + Math.abs(sy) * R.h / 2, mx = R.x + R.w / 2, my = R.y + R.h / 2;
+    const g = c.createLinearGradient(mx - sx * half, my - sy * half, mx + sx * half, my + sy * half); g.addColorStop(0, c1); g.addColorStop(1, c2);
     c.fillStyle = g; c.fillRect(R.x, R.y, R.w, R.h);
   } },
-  glow: { name: 'Glow', draw(c, R, c1, c2) {
-    const cx = R.x + R.w / 2, cy = R.y + R.h * 0.45, g = c.createRadialGradient(cx, cy, 0, cx, cy, Math.max(R.w, R.h) * 0.7);
+  glow: { name: 'Glow', p: 'sc', c0: [0.5, 0.45], draw(c, R, c1, c2, o) {
+    const g = c.createRadialGradient(o.cx, o.cy, 0, o.cx, o.cy, Math.max(R.w, R.h) * 0.7 * o.s);
     g.addColorStop(0, c2); g.addColorStop(1, c1);
     c.fillStyle = g; c.fillRect(R.x, R.y, R.w, R.h);
   } },
-  stripes: { name: 'Stripes', draw(c, R, c1, c2) {
-    c.fillStyle = c1; c.fillRect(R.x, R.y, R.w, R.h);
-    const D = Math.hypot(R.w, R.h);
+  stripes: { name: 'Stripes', p: 'sa', draw(c, R, c1, c2, o) {
+    fillAll(c, R, c1);
+    const D = Math.hypot(R.w, R.h), P = 8 * o.s;
     c.save(); c.translate(R.x + R.w / 2, R.y + R.h / 2); c.rotate(-Math.PI / 4); c.fillStyle = c2;
-    for (let x = -D; x < D; x += 8) c.fillRect(x, -D, 4, 2 * D);
+    for (let x = -D; x < D; x += P) c.fillRect(x, -D, P / 2, 2 * D);
     c.restore();
   } },
-  dots: { name: 'Dots', draw(c, R, c1, c2) {
-    c.fillStyle = c1; c.fillRect(R.x, R.y, R.w, R.h); c.fillStyle = c2;
-    for (let j = 0, y = R.y; y < R.y + R.h + 6; y += 6, j++) for (let x = R.x + (j % 2) * 3; x < R.x + R.w + 6; x += 6) { c.beginPath(); c.arc(x, y, 1.4, 0, 2 * Math.PI); c.fill(); }
+  dots: { name: 'Dots', p: 'sa', draw(c, R, c1, c2, o) {
+    fillAll(c, R, c1); c.fillStyle = c2;
+    const P = 6 * o.s, r = 1.4 * o.s;
+    for (let j = 0, y = R.y; y < R.y + R.h + P; y += P, j++) for (let x = R.x + (j % 2) * P / 2; x < R.x + R.w + P; x += P) { c.beginPath(); c.arc(x, y, r, 0, 2 * Math.PI); c.fill(); }
   } },
-  checker: { name: 'Checker', draw(c, R, c1, c2) {
-    c.fillStyle = c1; c.fillRect(R.x, R.y, R.w, R.h); c.fillStyle = c2;
-    for (let j = 0, y = R.y; y < R.y + R.h; y += 8, j++) for (let i = j % 2, x = R.x + i * 8; x < R.x + R.w; x += 16) c.fillRect(x, y, 8, 8);
+  checker: { name: 'Checker', p: 'sa', draw(c, R, c1, c2, o) {
+    fillAll(c, R, c1); c.fillStyle = c2;
+    const P = 8 * o.s;
+    for (let j = 0, y = R.y; y < R.y + R.h; y += P, j++) for (let x = R.x + (j % 2) * P; x < R.x + R.w; x += 2 * P) c.fillRect(x, y, P, P);
   } },
-  halftone: { name: 'Halftone', draw(c, R, c1, c2) {
-    c.fillStyle = c1; c.fillRect(R.x, R.y, R.w, R.h); c.fillStyle = c2;
-    for (let j = 0, y = R.y; y < R.y + R.h + 4; y += 4, j++) {
-      const r = 0.15 + 1.85 * clamp((y - R.y) / R.h, 0, 1);
-      for (let x = R.x + (j % 2) * 2; x < R.x + R.w + 4; x += 4) { c.beginPath(); c.arc(x, y, r, 0, 2 * Math.PI); c.fill(); }
+  halftone: { name: 'Halftone', p: 'sa', draw(c, R, c1, c2, o) {
+    fillAll(c, R, c1); c.fillStyle = c2;
+    const P = 4 * o.s;
+    for (let j = 0, y = R.y; y < R.y + R.h + P; y += P, j++) {
+      const r = (0.15 + 1.85 * clamp((y - R.y) / R.h, 0, 1)) * o.s;
+      for (let x = R.x + (j % 2) * P / 2; x < R.x + R.w + P; x += P) { c.beginPath(); c.arc(x, y, r, 0, 2 * Math.PI); c.fill(); }
     }
   } },
-  waves: { name: 'Waves', draw(c, R, c1, c2) {
-    c.fillStyle = c1; c.fillRect(R.x, R.y, R.w, R.h);
-    c.strokeStyle = c2; c.lineWidth = 2.2; c.lineCap = 'round';
-    for (let y = R.y; y < R.y + R.h + 8; y += 8) {
+  waves: { name: 'Waves', p: 'sa', draw(c, R, c1, c2, o) {
+    fillAll(c, R, c1);
+    const P = 8 * o.s, step = Math.max(0.5, o.s);
+    c.strokeStyle = c2; c.lineWidth = 2.2 * o.s; c.lineCap = 'round';
+    for (let y = R.y; y < R.y + R.h + P; y += P) {
       c.beginPath();
-      for (let x = R.x - 2; x <= R.x + R.w + 2; x += 1) c[x === R.x - 2 ? 'moveTo' : 'lineTo'](x, y + Math.sin(x / 5) * 1.8);
+      for (let x = R.x - 2; x <= R.x + R.w + 2 + step; x += step) c[x === R.x - 2 ? 'moveTo' : 'lineTo'](x, y + Math.sin(x / (5 * o.s)) * 1.8 * o.s);
       c.stroke();
     }
   } },
+  holo: { name: 'Holo', p: 'sar', draw(c, R, c1, c2, o) {
+    // радужный перелив по диагонали, оттенок цветом 1, блики цветом 2
+    const P = 45 * o.s, g = c.createLinearGradient(R.x, R.y, R.x + R.w, R.y + R.h * 0.6), n = Math.max(1, Math.hypot(R.w, R.h) / P);
+    for (let i = 0; i <= 12; i++) g.addColorStop(i / 12, `hsl(${(i / 12 * 360 * n) % 360}, 85%, 78%)`);
+    c.fillStyle = g; c.fillRect(R.x, R.y, R.w, R.h);
+    c.save(); c.globalAlpha = 0.28; fillAll(c, R, c1); c.restore();
+    const sh = c.createLinearGradient(R.x, R.y + R.h, R.x + R.w, R.y);
+    [[0.3, 0], [0.38, 0.55], [0.44, 0], [0.62, 0], [0.67, 0.35], [0.71, 0]].forEach(([t, a]) => sh.addColorStop(t, `rgba(255,255,255,${a})`));
+    c.fillStyle = sh; c.fillRect(R.x, R.y, R.w, R.h);
+    const rnd = rng(o.seed); c.fillStyle = c2;
+    for (let i = 0, n2 = Math.round(R.w * R.h / (18 * o.s) ** 2); i < n2; i++) star4(c, R.x + rnd() * R.w, R.y + rnd() * R.h, (0.4 + rnd() * 1.4) * o.s);
+  } },
+  speed: { name: 'Speed lines', p: 'scr', c0: [0.5, 0.42], draw(c, R, c1, c2, o) {
+    // штрихи от края к центру; размер — пустое место в середине
+    fillAll(c, R, c1);
+    const rnd = rng(o.seed), far = Math.hypot(R.w, R.h) * 1.2, r0 = Math.min(R.w, R.h) * 0.3 * o.s;
+    c.fillStyle = c2;
+    for (let i = 0; i < 140; i++) {
+      const a = rnd() * 2 * Math.PI, ri = r0 * (0.75 + rnd() * 0.9), w = (0.25 + rnd() * 1.1) * Math.PI / 180;
+      c.beginPath(); c.moveTo(o.cx + ri * Math.cos(a), o.cy + ri * Math.sin(a));
+      c.lineTo(o.cx + far * Math.cos(a - w), o.cy + far * Math.sin(a - w)); c.lineTo(o.cx + far * Math.cos(a + w), o.cy + far * Math.sin(a + w));
+      c.closePath(); c.fill();
+    }
+  } },
+  sparkles: { name: 'Sparkles', p: 'sr', draw(c, R, c1, c2, o) {
+    fillAll(c, R, c1);
+    const rnd = rng(o.seed); c.fillStyle = c2;
+    for (let i = 0, n = Math.round(R.w * R.h / (9 * o.s) ** 2); i < n; i++) {
+      const x = R.x + rnd() * R.w, y = R.y + rnd() * R.h, k = rnd();
+      if (k < 0.45) { c.beginPath(); c.arc(x, y, 0.35 * o.s, 0, 2 * Math.PI); c.fill(); }
+      else star4(c, x, y, (0.8 + 2.4 * (k - 0.45)) * o.s * (k > 0.9 ? 1.8 : 1));
+    }
+  } },
+  chevron: { name: 'Chevron', p: 'sa', draw(c, R, c1, c2, o) {
+    fillAll(c, R, c1);
+    const P = 10 * o.s;
+    c.strokeStyle = c2; c.lineWidth = P / 4; c.lineJoin = 'miter'; c.miterLimit = 10;
+    for (let y = R.y - P; y < R.y + R.h + P; y += P / 2) {
+      c.beginPath();
+      for (let i = 0, x = R.x - P; x <= R.x + R.w + P; x += P / 2, i++) c.lineTo(x, y + (i % 2 ? P / 4 : -P / 4));
+      c.stroke();
+    }
+  } },
+  harlequin: { name: 'Harlequin', p: 'sa', draw(c, R, c1, c2, o) {
+    // ромбы цветом 2 по чётным рядам; промежутки между ними — ромбы цветом 1
+    fillAll(c, R, c1); c.fillStyle = c2;
+    const W = 10 * o.s, H = 14 * o.s;
+    for (let y = R.y - H; y < R.y + R.h + H; y += H) for (let x = R.x - W; x < R.x + R.w + W; x += W) {
+      c.beginPath(); c.moveTo(x, y - H / 2); c.lineTo(x + W / 2, y); c.lineTo(x, y + H / 2); c.lineTo(x - W / 2, y); c.closePath(); c.fill();
+    }
+  } },
+  plaid: { name: 'Plaid', p: 'sa', draw(c, R, c1, c2, o) {
+    fillAll(c, R, c1);
+    const P = 16 * o.s;
+    c.fillStyle = c2;
+    c.save(); c.globalAlpha = 0.45;
+    for (let y = R.y; y < R.y + R.h; y += P) c.fillRect(R.x, y, R.w, P * 0.38);
+    for (let x = R.x; x < R.x + R.w; x += P) c.fillRect(x, R.y, P * 0.38, R.h);
+    c.globalAlpha = 0.7;
+    for (let y = R.y + P * 0.62; y < R.y + R.h; y += P) c.fillRect(R.x, y, R.w, P * 0.04);
+    for (let x = R.x + P * 0.62; x < R.x + R.w; x += P) c.fillRect(x, R.y, P * 0.04, R.h);
+    c.restore();
+  } },
+  grain: { name: 'Grain', p: 'sr', draw(c, R, c1, c2, o) {
+    // бумажное зерно: мелкие крапинки цветом 2
+    fillAll(c, R, c1);
+    const rnd = rng(o.seed), q = 0.9 * o.s; c.fillStyle = c2;
+    for (let i = 0, n = Math.round(R.w * R.h / q / q * 0.6); i < n; i++) {
+      const d = (0.18 + rnd() * 0.4) * o.s; c.globalAlpha = 0.35 + rnd() * 0.6;
+      c.fillRect(R.x + rnd() * R.w, R.y + rnd() * R.h, d, d);
+    }
+    c.globalAlpha = 1;
+  } },
+  tile: { name: 'Tile image', p: 'sa', draw(c, R, c1, c2, o) {
+    // картинка из Materials плиткой; цвет 1 — подложка под прозрачными местами
+    fillAll(c, R, c1);
+    if (!o.img) return;
+    const w = 20 * o.s, h = w * o.p.h / o.p.w;
+    for (let j = 0, y = R.y; y < R.y + R.h; y += h, j++) for (let x = R.x - (j % 2) * w / 2; x < R.x + R.w; x += w) c.drawImage(o.img, x, y, w, h);
+  } },
 };
+// шаблон с настройками краски; угол для шаблонов без own — поворот всего узора вокруг центра области
+function drawTemplate(c, bg, R, imgFor) {
+  const T = TEMPLATES[bg.tpl], a = (bg.ta || 0) * Math.PI / 180, [dx, dy] = T.c0 || [0.5, 0.5];
+  const p = bg.tile && photos.get(bg.tile);
+  const o = { s: bg.ts || 1, a, seed: bg.seed || 1, cx: R.x + R.w * (bg.tcx ?? dx), cy: R.y + R.h * (bg.tcy ?? dy), p, img: p && imgFor(bg.tile) };
+  if (T.own || !T.p.includes('a') || !a) return T.draw(c, R, bg.c1, bg.c2, o);
+  const cs = Math.abs(Math.cos(a)), sn = Math.abs(Math.sin(a)), w = R.w * cs + R.h * sn, h = R.w * sn + R.h * cs;
+  c.save(); c.beginPath(); c.rect(R.x, R.y, R.w, R.h); c.clip();
+  c.translate(R.x + R.w / 2, R.y + R.h / 2); c.rotate(a);
+  T.draw(c, { x: -w / 2, y: -h / 2, w, h }, bg.c1, bg.c2, o);
+  c.restore();
+}
 
 /* ---------- Краски и элементы ---------- */
 // фото: fx/fy — точка снимка в центре области, zoom, rot — поворот на 90°, mirror — отражение, angle — наклон −45…45°
-const newBg = (kind = 'color', color = '#e2337f', over = {}) => ({ kind, color, tpl: 'rays', c1: '#e2337f', c2: '#f26aa6', photo: null, fx: 0.5, fy: 0.5, zoom: 1, rot: 0, mirror: false, angle: 0, ...over });
+const newBg = (kind = 'color', color = '#e2337f', over = {}) => ({ kind, color, tpl: 'rays', c1: '#e2337f', c2: '#f26aa6', photo: null, fx: 0.5, fy: 0.5, zoom: 1, rot: 0, mirror: false, angle: 0, layered: true, ts: 1, ta: 0, tcx: null, tcy: null, seed: 1 + Math.floor(Math.random() * 1e6), tile: null, ...over });
 const newText = (x, y, over = {}) => ({ id: uid(), kind: 'text', x, y, text: 'Text', font: 'Ubuntu Sans', size: 8, color: '#ffffff', bold: false, align: 'center', outline: '#1f1d1a', outlineW: 0, rot: 0, ...over });
 // paint — заливка рамки, устроена как фон: цвет, шаблон или фото (fillA — её прозрачность)
 const newFrame = (x, y, over = {}) => ({ id: uid(), kind: 'frame', x, y, w: 50, h: 14, r: 3, paint: newBg('color', '#1f1d1a'), fillA: 0.75, border: '#ffffff', borderW: 0.6, rot: 0, ...over });
@@ -101,11 +206,16 @@ const newImage = (x, y, photo = null) => ({ id: uid(), kind: 'image', x, y, w: 3
 const hasPaint = el => el.kind === 'frame' || el.kind === 'shape';
 const imgAspect = el => { const p = el.photo && photos.get(el.photo); return p ? p.h / p.w : 0.75; };
 // старые рамки: заливка была только цветом (fill)
-const upgradeEl = el => { if (el.kind === 'frame' && !el.paint) { el = { ...el, paint: newBg('color', el.fill || '#1f1d1a') }; delete el.fill; } return el; };
+// фон краски — цвет или шаблон, фото — отдельный слой поверх (layered). Раньше фото было третьим видом фона:
+// такое фото остаётся поверх цвета, а фото, спрятанное переключением на цвет или шаблон, убирается
+const upgradePaint = bg => !bg || bg.layered ? bg
+  : { ...bg, kind: bg.kind === 'template' ? 'template' : 'color', photo: bg.kind === 'photo' ? bg.photo : null, layered: true };
+const upgradeEl = el => { if (el.kind === 'frame' && !el.paint) { el = { ...el, paint: newBg('color', el.fill || '#1f1d1a') }; delete el.fill; } return hasPaint(el) ? { ...el, paint: upgradePaint(el.paint) } : el; };
 // все краски поверхности, включая заливки рамок-плашек
 const paintsOf = item => [...(DESIGN.paints?.(item) || [item.bg]), ...item.els.filter(hasPaint).map(e => e.paint)];
 // все фото поверхности: в красках и в картинках-элементах
-const photosOf = item => [...paintsOf(item).filter(bg => bg.kind === 'photo').map(bg => bg.photo), ...item.els.filter(e => e.kind === 'image').map(e => e.photo)].filter(Boolean);
+const tileOf = bg => bg.kind === 'template' && bg.tpl === 'tile' ? bg.tile : null;
+const photosOf = item => [...paintsOf(item).flatMap(bg => [bg.photo, tileOf(bg)]), ...item.els.filter(e => e.kind === 'image').map(e => e.photo)].filter(Boolean);
 
 /* ---------- Отрисовка (одна для превью и печати; координаты в мм) ---------- */
 // ширина текста шрифтом надписи
@@ -143,9 +253,10 @@ function bgFit(bg, R, p) {
   return { s, dw: pw * s, dh: ph * s };
 }
 function drawBg(c, bg, R, imgFor) {
-  if (bg.kind === 'template' && TEMPLATES[bg.tpl]) return TEMPLATES[bg.tpl].draw(c, R, bg.c1, bg.c2);
-  c.fillStyle = bg.color; c.fillRect(R.x, R.y, R.w, R.h);
-  const p = bg.kind === 'photo' && bg.photo && photos.get(bg.photo), img = p && imgFor(bg.photo);
+  // сначала фон (шаблон или цвет), потом фото поверх — сквозь прозрачные места PNG виден фон
+  if (bg.kind === 'template' && TEMPLATES[bg.tpl]) drawTemplate(c, bg, R, imgFor);
+  else { c.fillStyle = bg.color; c.fillRect(R.x, R.y, R.w, R.h); }
+  const p = bg.photo && photos.get(bg.photo), img = p && imgFor(bg.photo);
   if (!img) return;
   const { s, dw, dh } = bgFit(bg, R, p);
   c.save();
@@ -249,7 +360,7 @@ function viewK(wmm, hmm) {
 const fillCache = new Map();
 function frameFillUrl(el) {
   const pw = Math.max(1, Math.round(el.w * svgK * devicePixelRatio)), ph = Math.max(1, Math.round(el.h * svgK * devicePixelRatio));
-  const ready = el.paint.kind !== 'photo' || !!previewImg(el.paint.photo);
+  const ready = [el.paint.photo, tileOf(el.paint)].every(id => !id || !!previewImg(id));
   const key = JSON.stringify([el.paint, el.w, el.h, pw, ph, ready]), hit = fillCache.get(el.id);
   if (hit?.key === key) return hit.url;
   const cv = document.createElement('canvas'); cv.width = pw; cv.height = ph;
@@ -268,7 +379,7 @@ function elSvg(el) {
     const d = shapeD(el), R = frameRect(el);
     const border = el.borderW > 0 ? `<path d="${d}" fill="none" stroke="${esc(el.border)}" stroke-width="${el.borderW}" stroke-linejoin="round" stroke-linecap="round"/>` : '';
     const fill = el.shape === 'line' ? `<path d="${d}" stroke="transparent" stroke-width="${Math.max(3, el.borderW)}"/>` // широкая невидимая полоса — чтобы линию было легко схватить
-      : el.paint.kind === 'color' ? `<path d="${d}" fill="${esc(el.paint.color)}" fill-opacity="${el.fillA}"/>`
+      : el.paint.kind === 'color' && !el.paint.photo ? `<path d="${d}" fill="${esc(el.paint.color)}" fill-opacity="${el.fillA}"/>`
       : `<clipPath id="fc-${el.id}"><path d="${d}"/></clipPath><image href="${frameFillUrl(el)}" x="${R.x}" y="${R.y}" width="${R.w}" height="${R.h}" preserveAspectRatio="none" clip-path="url(#fc-${el.id})" opacity="${el.fillA}"/>`;
     return `<g data-el="${el.id}"${tr}>${fill}${border}</g>`;
   }
@@ -281,7 +392,7 @@ function elSvg(el) {
   if (el.kind === 'frame') {
     const R = frameRect(el), r = Math.min(el.r, el.w / 2, el.h / 2), box = `x="${R.x}" y="${R.y}" width="${R.w}" height="${R.h}" rx="${r}"`;
     const border = el.borderW > 0 ? `<rect ${box} fill="none" stroke="${esc(el.border)}" stroke-width="${el.borderW}"/>` : '';
-    const fill = el.paint.kind === 'color' ? `<rect ${box} fill="${esc(el.paint.color)}" fill-opacity="${el.fillA}"/>`
+    const fill = el.paint.kind === 'color' && !el.paint.photo ? `<rect ${box} fill="${esc(el.paint.color)}" fill-opacity="${el.fillA}"/>`
       : `<clipPath id="fc-${el.id}"><rect ${box}/></clipPath><image href="${frameFillUrl(el)}" x="${R.x}" y="${R.y}" width="${R.w}" height="${R.h}" preserveAspectRatio="none" clip-path="url(#fc-${el.id})" opacity="${el.fillA}"/>`;
     return `<g data-el="${el.id}"${tr}>${fill}${border}</g>`;
   }
@@ -358,18 +469,32 @@ const paintOf = target => target === 'el' ? selEl()?.paint : DESIGN.paint(target
 const pickTarget = () => { const el = selEl(); return el?.kind === 'image' ? 'img' : el && hasPaint(el) ? 'el' : DESIGN.pickTarget?.() || 'bg'; };
 // редактор краски: цвет, шаблон или фото; target — какую краску он правит
 function bgPanel(bg, title, hint, target = 'bg') {
-  const kinds = [['color', 'Color'], ['template', 'Template'], ['photo', 'Photo']];
+  const kinds = [['color', 'Color'], ['template', 'Template']];
   let html = `<div class="sec" data-target="${target}"><h3>${title}</h3><div class="seg wide">${kinds.map(([k, l]) => `<button data-bgkind="${k}" class="${bg.kind === k ? 'active' : ''}">${l}</button>`).join('')}</div>`;
-  if (bg.kind === 'color') html += `<label class="f">Color<input type="color" value="${esc(bg.color)}" data-bg="color"></label>`;
-  else if (bg.kind === 'template') html += `<div class="tpl-grid">${Object.entries(TEMPLATES).map(([id, t]) => `<button type="button" class="tpl-btn${bg.tpl === id ? ' active' : ''}" data-tpl="${id}" title="${t.name}"><canvas width="60" height="80"></canvas><span>${t.name}</span></button>`).join('')}</div>
-    <div class="row"><label class="f">Color 1<input type="color" value="${esc(bg.c1)}" data-bg="c1"></label><label class="f">Color 2<input type="color" value="${esc(bg.c2)}" data-bg="c2"></label></div>
-    <button class="btn" data-act="swapColors">⇅ Swap colors</button>`;
-  else html += bg.photo && photos.has(bg.photo) ? `<label class="f">Zoom<input type="range" min="1" max="5" step="0.01" value="${bg.zoom}" data-bg="zoom"></label>
+  const match = matchSource(bg, target) ? `<button class="btn" data-act="matchPic" title="Colors from the picture — click again for another combination">Match picture</button>` : '';
+  if (bg.kind === 'template') {
+    const T = TEMPLATES[bg.tpl] || TEMPLATES.rays, has = k => T.p.includes(k);
+    html += `<div class="tpl-grid">${Object.entries(TEMPLATES).map(([id, t]) => `<button type="button" class="tpl-btn${bg.tpl === id ? ' active' : ''}" data-tpl="${id}" title="${t.name}"><canvas width="60" height="80"></canvas><span>${t.name}</span></button>`).join('')}</div>`;
+    if (bg.tpl === 'tile') html += photos.size ? `<div class="f">Image to tile<div class="tile-pick">${[...photos.keys()].map(id => `<button type="button" class="${bg.tile === id ? 'active' : ''}" data-tile="${id}"><img src="${photos.get(id).url}" alt=""></button>`).join('')}</div></div>`
+      : `<p class="note">Upload a photo or logo to Materials below to tile it.</p>`;
+    html += `<div class="row"><label class="f">Color 1<input type="color" value="${esc(bg.c1)}" data-bg="c1"></label><label class="f">Color 2<input type="color" value="${esc(bg.c2)}" data-bg="c2"></label></div>
+    <div class="row"><button class="btn" data-act="swapColors">⇅ Swap colors</button>${match}</div>`;
+    if (has('s')) html += `<label class="f">${bg.tpl === 'speed' ? 'Empty center' : bg.tpl === 'glow' ? 'Glow size' : bg.tpl === 'rays' ? 'Ray width' : 'Pattern size'}<input type="range" min="0.3" max="3" step="0.01" value="${bg.ts || 1}" data-bg="ts"></label>`;
+    if (has('a')) html += `<label class="f"><span class="label-row">Pattern angle: <output class="tangle-out">${fmtAngle(bg.ta || 0)}</output><button type="button" class="icon-btn" data-act="ta0" title="Reset angle" aria-label="Reset angle">↺</button></span>
+      <input type="range" min="-180" max="180" step="1" value="${bg.ta || 0}" data-bg="ta"></label>`;
+    if (has('c')) { const [dx, dy] = T.c0 || [0.5, 0.5];
+      html += `<div class="row"><label class="f">Center ←→<input type="range" min="0" max="1" step="0.005" value="${bg.tcx ?? dx}" data-bg="tcx"></label><label class="f">Center ↑↓<input type="range" min="0" max="1" step="0.005" value="${bg.tcy ?? dy}" data-bg="tcy"></label></div>
+      <p class="note">${target === 'bg' ? 'Or drag the background (with a picture on top — hold Shift). ' : ''}<button type="button" class="linkish" data-act="tc0">Reset center</button></p>`; }
+    if (has('r')) html += `<button class="btn" data-act="reseed">⟳ Shuffle</button>`;
+  }
+  else html += `<label class="f">Color<input type="color" value="${esc(bg.color)}" data-bg="color"></label>${match ? `<div class="row">${match}</div>` : ''}`;
+  // фото — отдельный слой поверх фона
+  html += `<h4 class="sub">Picture on top</h4>`;
+  html += bg.photo && photos.has(bg.photo) ? `<label class="f">Zoom<input type="range" min="1" max="5" step="0.01" value="${bg.zoom}" data-bg="zoom"></label>
     ${rotateRow('data-act')}
     <label class="f"><span class="label-row">Adjust angle: <output class="angle-out">${fmtAngle(bg.angle)}</output><button type="button" class="icon-btn" data-act="angle0" title="Reset angle" aria-label="Reset angle">↺</button></span>
       <input type="range" min="-45" max="45" step="0.5" value="${bg.angle || 0}" data-bg="angle"></label>
-    <div class="row"><button class="btn" data-act="bgCenter">Reset framing</button><button class="btn" data-act="bgRemove">Remove photo</button></div>
-    <label class="f">Background color <span class="muted">— shows through transparent parts (PNG)</span><input type="color" value="${esc(bg.color)}" data-bg="color"></label>
+    <div class="row"><button class="btn" data-act="bgCenter">Reset framing</button><button class="btn" data-act="bgRemove">Remove picture</button></div>
     <p class="note">${hint.move}</p>`
     : `<p class="note">${hint.pick}</p>`;
   return html + '</div>';
@@ -431,23 +556,71 @@ function drawTplThumbs() {
     const bg = paintOf(sec.dataset.target);
     if (bg) sec.querySelectorAll('.tpl-btn canvas').forEach(cv => {
       const c = cv.getContext('2d'); c.setTransform(2, 0, 0, 2, 0, 0);
-      TEMPLATES[cv.parentElement.dataset.tpl].draw(c, { x: 0, y: 0, w: 30, h: 40 }, bg.c1, bg.c2);
+      c.clearRect(0, 0, 30, 40); drawTemplate(c, { ...bg, tpl: cv.parentElement.dataset.tpl }, { x: 0, y: 0, w: 30, h: 40 }, previewImg);
     });
   });
+}
+/* ---------- Цвета из картинки ----------
+   Главные цвета снимка (k-средних по уменьшенной копии, прозрачные места не считаются).
+   Повторный клик — следующая пара: основной цвет + самый непохожий на него из заметных. */
+const palettes = new Map(), matchStep = new Map();
+// откуда брать цвета: картинка поверх этой краски, иначе картинка на фоне поверхности, иначе первая картинка-элемент
+const matchSource = (bg, target) => {
+  const item = DESIGN.active(), ok = id => id && photos.has(id) ? id : null;
+  return ok(bg.photo) || ok(item.bg?.photo) || ok(item.els.find(e => e.kind === 'image' && photos.has(e.photo))?.photo) || null;
+};
+async function paletteOf(id) {
+  if (palettes.has(id)) return palettes.get(id);
+  const p = photos.get(id), k = 64 / Math.max(p.w, p.h), w = Math.max(1, Math.round(p.w * k)), h = Math.max(1, Math.round(p.h * k));
+  const bmp = await createImageBitmap(p.blob, { resizeWidth: w, resizeHeight: h, resizeQuality: 'medium' });
+  const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+  const c = cv.getContext('2d'); c.drawImage(bmp, 0, 0);
+  const d = c.getImageData(0, 0, w, h).data, px = [];
+  for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 128) px.push([d[i], d[i + 1], d[i + 2]]);
+  if (!px.length) return [];
+  const dist = (a, b) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2;
+  // начальные центры — как можно дальше друг от друга
+  const K = Math.min(6, px.length), C = [px[Math.floor(px.length / 2)]];
+  while (C.length < K) C.push(px.reduce((best, q) => { const m = Math.min(...C.map(cc => dist(q, cc))); return m > best.m ? { q, m } : best; }, { q: px[0], m: -1 }).q);
+  let cnt = [];
+  for (let it = 0; it < 10; it++) {
+    const sum = C.map(() => [0, 0, 0]); cnt = C.map(() => 0);
+    for (const q of px) { let bi = 0, bd = Infinity; C.forEach((cc, i) => { const dd = dist(q, cc); if (dd < bd) { bd = dd; bi = i; } }); sum[bi][0] += q[0]; sum[bi][1] += q[1]; sum[bi][2] += q[2]; cnt[bi]++; }
+    C.forEach((cc, i) => { if (cnt[i]) C[i] = sum[i].map(v => v / cnt[i]); });
+  }
+  const hex = q => '#' + q.map(v => Math.round(v).toString(16).padStart(2, '0')).join('');
+  const out = C.map((q, i) => ({ q, n: cnt[i] })).filter(x => x.n > px.length * 0.03).sort((a, b) => b.n - a.n).map(x => ({ ...x, hex: hex(x.q) }));
+  // пары «фон + узор»: фон — от самого частого цвета, к нему — сначала самый контрастный
+  const pairs = [];
+  for (const a of out) pairs.push(...out.filter(b => b !== a && dist(a.q, b.q) > 60 ** 2).sort((x, y) => dist(a.q, y.q) - dist(a.q, x.q)).map(b => ({ c1: a.hex, c2: b.hex })));
+  const res = { colors: out.map(x => x.hex), pairs: pairs.length ? pairs : out.map(x => ({ c1: x.hex, c2: x.hex })) };
+  palettes.set(id, res);
+  return res;
+}
+async function matchPicture(bg, target) {
+  const id = matchSource(bg, target);
+  if (!id) return;
+  const pal = await paletteOf(id);
+  if (!pal.colors?.length) return;
+  const key = id + ':' + bg.kind, i = matchStep.get(key) || 0;
+  matchStep.set(key, i + 1);
+  if (bg.kind === 'template') { const pr = pal.pairs[i % pal.pairs.length]; bg.c1 = pr.c1; bg.c2 = pr.c2; }
+  else bg.color = pal.colors[i % pal.colors.length];
+  changed();
 }
 // фото из Materials — в рамку или фоном (с началом кадра по «интересной области»)
 function pickPhoto(id, target = pickTarget()) {
   if (target === 'img') { const el = selEl(); if (el) { el.photo = id; exportPanel = false; changed(); } return; }
   const bg = paintOf(target);
   if (!bg) return;
-  Object.assign(bg, { kind: 'photo', photo: id, ...focusFor(id), zoom: 1, rot: 0, mirror: false, angle: 0 });
+  Object.assign(bg, { photo: id, ...focusFor(id), zoom: 1, rot: 0, mirror: false, angle: 0 });
   if (!selEl() || !hasPaint(selEl())) selected = null;
   exportPanel = false;
   changed();
 }
 const kitUsedPhotos = () => new Set(DESIGN.items().flatMap(photosOf));
 const kitSanitize = () => DESIGN.items().forEach(it => {
-  paintsOf(it).forEach(bg => { if (bg.photo && !photos.has(bg.photo)) { bg.photo = null; if (bg.kind === 'photo') bg.kind = 'color'; } });
+  paintsOf(it).forEach(bg => { if (bg.photo && !photos.has(bg.photo)) bg.photo = null; if (bg.tile && !photos.has(bg.tile)) bg.tile = null; });
   it.els.forEach(el => { if (el.kind === 'image' && el.photo && !photos.has(el.photo)) el.photo = null; });
 });
 
@@ -491,9 +664,10 @@ panel.addEventListener('input', e => {
   if (t.dataset.bg) {
     const bg = paintOf(t.closest('[data-target]')?.dataset.target), key = t.dataset.bg;
     if (!bg) return;
-    bg[key] = key === 'zoom' || key === 'angle' ? +t.value : t.value;
+    bg[key] = t.type === 'range' ? +t.value : t.value;
     if (key === 'angle') t.closest('[data-target]').querySelector('.angle-out').textContent = fmtAngle(bg.angle);
-    if (key === 'c1' || key === 'c2') drawTplThumbs();
+    if (key === 'ta') t.closest('[data-target]').querySelector('.tangle-out').textContent = fmtAngle(bg.ta);
+    if (key === 'c1' || key === 'c2' || key === 'ts' || key === 'ta') drawTplThumbs();
     renderSheets(); return save();
   }
   if (t.dataset.elp) {
@@ -515,15 +689,21 @@ panel.addEventListener('click', e => {
   const kind = e.target.closest('[data-bgkind]')?.dataset.bgkind;
   if (kind && bg) { bg.kind = kind; return changed(); }
   const tpl = e.target.closest('[data-tpl]')?.dataset.tpl;
-  if (tpl && bg) { bg.tpl = tpl; return changed(); }
+  if (tpl && bg) { bg.tpl = tpl; if (tpl === 'tile' && !bg.tile) bg.tile = matchSource(bg, e.target.closest('[data-target]').dataset.target) || [...photos.keys()][0] || null; return changed(); }
+  const tile = e.target.closest('[data-tile]')?.dataset.tile;
+  if (tile && bg) { bg.tile = tile; return changed(); }
   const act = e.target.closest('[data-act]')?.dataset.act, el = selEl();
   if (!act) return;
   if (bg && act === 'swapColors') { [bg.c1, bg.c2] = [bg.c2, bg.c1]; changed(); }
   else if (bg && act === 'bgCenter') { Object.assign(bg, focusFor(bg.photo, bg.rot, bg.mirror), { zoom: 1 }); changed(); }
-  else if (bg && act === 'bgRemove') { bg.photo = null; bg.kind = 'color'; changed(); }
+  else if (bg && act === 'bgRemove') { bg.photo = null; changed(); }
   else if (bg && (act === 'rotl' || act === 'rotr') && bg.photo) { rotatePhoto(bg, act === 'rotr' ? 1 : -1); changed(); }
   else if (bg && act === 'mirror' && bg.photo) { mirrorPhoto(bg); changed(); }
   else if (bg && act === 'angle0') { bg.angle = 0; changed(); }
+  else if (bg && act === 'ta0') { bg.ta = 0; changed(); }
+  else if (bg && act === 'tc0') { bg.tcx = bg.tcy = null; changed(); }
+  else if (bg && act === 'reseed') { bg.seed = 1 + Math.floor(Math.random() * 1e6); changed(); }
+  else if (bg && act === 'matchPic') matchPicture(bg, e.target.closest('[data-target]').dataset.target);
   else if (act === 'addText' || act === 'addFrame' || act === 'addImage' || act === 'addShape') {
     const { x, y } = DESIGN.newAt(item);
     const n = act === 'addText' ? newText(x, y) : act === 'addFrame' ? newFrame(x, y) : act === 'addImage' ? newImage(x, y)
@@ -570,12 +750,14 @@ sheets.addEventListener('pointerdown', e => {
     const again = selected === id && !hid; // клик по уже выбранной надписи — правка на месте
     selected = id;
     // Alt/Shift + перетаскивание рамки с фото — сдвиг фото внутри неё
-    const inner = !hid && hasPaint(el) && el.paint.kind === 'photo' && el.paint.photo && (e.altKey || e.shiftKey);
+    const inner = !hid && hasPaint(el) && el.paint.photo && (e.altKey || e.shiftKey);
     if (inner) drag = { kind: 'framePan', el, p0: p, fx0: el.paint.fx, fy0: el.paint.fy, moved: false };
     else drag = { kind: hid ? 'resize' : 'move', again, el, p0: p, x0: el.x, y0: el.y, w0: el.w, h0: el.h, size0: el.size, d0: Math.hypot(p.x - el.x, p.y - el.y), moved: false };
   } else {
     selected = null;
-    if (item.bg.kind === 'photo' && item.bg.photo) drag = { kind: 'pan', bg: item.bg, p0: p, fx0: item.bg.fx, fy0: item.bg.fy, moved: false };
+    const T = item.bg.kind === 'template' && TEMPLATES[item.bg.tpl], [dx, dy] = T?.c0 || [0.5, 0.5];
+    if (T?.p.includes('c') && (e.shiftKey || !item.bg.photo)) drag = { kind: 'center', bg: item.bg, p0: p, cx0: item.bg.tcx ?? dx, cy0: item.bg.tcy ?? dy, moved: false };
+    else if (item.bg.photo) drag = { kind: 'pan', bg: item.bg, p0: p, fx0: item.bg.fx, fy0: item.bg.fy, moved: false };
   }
   capture(svg, e.pointerId);
   renderSheets(); renderPanel();
@@ -600,6 +782,9 @@ sheets.addEventListener('pointermove', e => {
     const [lx, ly] = intoPhoto(dx, dy, (el.rot || 0) + (el.paint.angle || 0));
     const { dw, dh } = bgFit(el.paint, { w: el.w, h: el.h }, photos.get(el.paint.photo));
     el.paint.fx = drag.fx0 - lx / dw; el.paint.fy = drag.fy0 - ly / dh;
+  } else if (drag.kind === 'center') {
+    const S = DESIGN.bgSize(DESIGN.active());
+    drag.bg.tcx = clamp(drag.cx0 + dx / S.w, 0, 1); drag.bg.tcy = clamp(drag.cy0 + dy / S.h, 0, 1);
   } else {
     const [lx, ly] = intoPhoto(dx, dy, drag.bg.angle || 0);
     const S = DESIGN.bgSize(DESIGN.active()), { dw, dh } = bgFit(drag.bg, S, photos.get(drag.bg.photo));
@@ -628,7 +813,7 @@ sheets.addEventListener('wheel', e => {
   const item = DESIGN.items().find(x => x.id === svg.dataset.item), eid = e.target.closest('[data-el]')?.dataset.el;
   // над рамкой с фото — зум фото в рамке; над фоном — зум фона
   const bg = eid ? item?.els.find(x => x.id === eid && hasPaint(x))?.paint : item?.bg;
-  if (!bg || bg.kind !== 'photo' || !bg.photo) return;
+  if (!bg?.photo) return;
   e.preventDefault();
   bg.zoom = clamp(bg.zoom * (e.deltaY < 0 ? 1.06 : 1 / 1.06), 1, 5);
   renderSheets(); save();
@@ -677,4 +862,4 @@ $('#zoomBar').addEventListener('click', e => {
 });
 let resizeTimer;
 window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(renderSheets, 80); });
-document.fonts.addEventListener?.('loadingdone', () => renderSheets());
+document.fonts.addEventListener?.('loadingdone', () => typeof renderSheets === 'function' && renderSheets());

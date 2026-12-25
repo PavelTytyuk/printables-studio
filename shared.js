@@ -657,3 +657,28 @@ document.addEventListener('keydown', e => {
   if (k === 'z') { e.preventDefault(); (e.shiftKey ? redo : undo)(); }
   else if (k === 'y') { e.preventDefault(); redo(); }
 });
+
+/* ---------- Палитра цвета не уезжает за край окна ----------
+   Родная палитра открывается от левого края поля и у правого края окна не помещается.
+   Клик по цветному полю открывает общее скрытое поле, сдвинутое левее, и передаёт выбранный цвет настоящему полю. */
+const PICKER_W = 280;
+const colorProxy = Object.assign(document.createElement('input'), { type: 'color', tabIndex: -1 });
+colorProxy.setAttribute('aria-hidden', 'true');
+colorProxy.style.cssText = 'position:fixed;opacity:0;pointer-events:none;border:0;padding:0;margin:0';
+let colorTarget = null;
+document.addEventListener('click', e => {
+  const t = e.target.closest?.('input[type=color]');
+  if (!t || t === colorProxy || t.disabled || !colorProxy.showPicker) return;
+  const r = t.getBoundingClientRect();
+  if (r.left + PICKER_W <= innerWidth) return; // помещается — пусть открывается как обычно
+  e.preventDefault();
+  if (!colorProxy.isConnected) document.body.append(colorProxy);
+  Object.assign(colorProxy.style, { left: Math.max(4, innerWidth - PICKER_W) + 'px', top: r.top + 'px', width: '1px', height: r.height + 'px' });
+  colorProxy.value = t.value; colorTarget = t;
+  try { colorProxy.showPicker(); } catch { colorTarget = null; }
+});
+for (const type of ['input', 'change']) colorProxy.addEventListener(type, () => {
+  if (!colorTarget?.isConnected) return;
+  colorTarget.value = colorProxy.value;
+  colorTarget.dispatchEvent(new Event(type, { bubbles: true }));
+});

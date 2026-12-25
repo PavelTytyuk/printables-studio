@@ -28,7 +28,7 @@ const styleSections = t => `<div class="sec"><h3>Paper tone</h3>
     <div class="swatches">${PAPER_TONES.map((c, i) => `<button type="button" class="swatch${c === t.paper ? ' active' : ''}" data-paper-tone="${c}" style="background:${c}" title="Tone ${i + 1} · ${c}" aria-label="Paper tone ${i + 1}">${i + 1}</button>`).join('')}</div>
     <label class="f">Custom tone<input type="color" value="${esc(t.paper)}" data-t="paper"></label>
     <button class="btn block" data-act="tones">Print tone test (PDF)</button>
-    <p class="note">Print the numbered tones at 100% on your printer and hold them against a journal page to pick the closest one.</p></div>
+    <p class="note">Print the numbered tones at 100% on your printer and hold them against a journal page to pick the closest one. Each tone also shows every line colour and weight; the current choice is underlined.</p></div>
     <div class="sec"><h3>Lines</h3>
     <div class="row"><label class="f">Line colour<select data-t="line">${LINE_COLORS.map(([c, n]) => opt(c, t.line, n)).join('')}</select></label>
     <label class="f">Line weight<select data-t="weight">${Object.entries(LINE_WEIGHTS).map(([id, x]) => opt(id, t.weight, x.name)).join('')}</select></label></div></div>`;
@@ -143,13 +143,13 @@ function exportSheet() {
 }
 
 /* ---------- Пробный лист тонов бумаги ----------
-   Нумерованные плашки всех тонов (и свой тон карточки, если он не из списка) с кусочком сетки
-   в цвете и толщине её линий — чтобы по отпечатку выбрать тон, ближе всего к бумаге журнала. */
+   Нумерованные плашки всех тонов (и свой тон карточки, если он не из списка). В каждой — кусочки сетки
+   всеми цветами линий (столбцы) и толщинами (строки), чтобы по отпечатку выбрать и тон, и линии. */
 function exportTones(t) {
   const k = DPI / 25.4, P = { w: paper.w, h: paper.h };
   const tones = PAPER_TONES.map((c, i) => ({ c, label: `Tone ${i + 1}` }));
   if (!PAPER_TONES.includes(t.paper)) tones.push({ c: t.paper, label: 'Custom' });
-  const cols = 2, m = 12, gap = 6, top = 26, cw = (P.w - 2 * m - gap) / cols, rows = Math.ceil(tones.length / cols);
+  const cols = 2, m = 12, gap = 6, top = 30, cw = (P.w - 2 * m - gap) / cols, rows = Math.ceil(tones.length / cols);
   const ch = Math.min(45, (P.h - top - m - (rows - 1) * gap) / rows);
   return busy('Preparing tone test…', async () => {
     const cv = document.createElement('canvas');
@@ -161,14 +161,25 @@ function exportTones(t) {
     ctx.font = '700 5px "Ubuntu Sans", sans-serif'; ctx.fillText('Paper tone test', m, 16);
     ctx.font = '500 3px "Ubuntu Sans", sans-serif';
     ctx.fillText('Print at 100% (actual size). Hold each tone against your journal page and pick the closest number.', m, 21.5);
+    ctx.fillText(`In every tone: columns — line colours (${LINE_COLORS.map(([, n]) => n).join(', ')}); rows — ${Object.values(LINE_WEIGHTS).map(x => x.name).join(', ')}.`, m, 25.5);
+    const weights = Object.keys(LINE_WEIGHTS), L = 22; // L — место под номер тона слева
     tones.forEach(({ c, label }, i) => {
       const x = m + (i % cols) * (cw + gap), y = top + Math.floor(i / cols) * (ch + gap);
       ctx.fillStyle = c; ctx.fillRect(x, y, cw, ch);
-      // кусочек сетки 5 мм в цвете и толщине линий карточки
-      ctx.strokeStyle = t.line; ctx.lineCap = 'square'; ctx.lineWidth = strokeW(t, false);
-      const gx = x + cw * 0.45, gy = y + 4, gw = cw * 0.55 - 4, gh = ch - 8, step = 5;
-      for (let v = 0; v <= Math.floor(gw / step); v++) { ctx.beginPath(); ctx.moveTo(gx + v * step, gy); ctx.lineTo(gx + v * step, gy + Math.floor(gh / step) * step); ctx.stroke(); }
-      for (let h = 0; h <= Math.floor(gh / step); h++) { ctx.beginPath(); ctx.moveTo(gx, gy + h * step); ctx.lineTo(gx + Math.floor(gw / step) * step, gy + h * step); ctx.stroke(); }
+      // кусочки сетки 2×2 клетки: цвет линий по столбцам, толщина по строкам; выбранное сейчас сочетание подчёркнуто
+      const ax = x + L, aw = cw - L - 3, ay = y + 3, ah = ch - 6, nc = LINE_COLORS.length, nr = weights.length;
+      const g = Math.min(10, (aw - (nc - 1) * 2.5) / nc, (ah - (nr - 1) * 2.5) / nr), sx = (aw - nc * g) / Math.max(1, nc - 1), sy = (ah - nr * g) / Math.max(1, nr - 1);
+      ctx.lineCap = 'square';
+      LINE_COLORS.forEach(([col], ci) => weights.forEach((w, wi) => {
+        const gx = ax + ci * (g + sx), gy = ay + wi * (g + sy), lw = LINE_WEIGHTS[w];
+        ctx.strokeStyle = col;
+        for (let v = 0; v <= 2; v++) {
+          ctx.lineWidth = v % 2 ? lw.inner : lw.outer;
+          ctx.beginPath(); ctx.moveTo(gx + v * g / 2, gy); ctx.lineTo(gx + v * g / 2, gy + g); ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(gx, gy + v * g / 2); ctx.lineTo(gx + g, gy + v * g / 2); ctx.stroke();
+        }
+        if (col === t.line && w === (t.weight in LINE_WEIGHTS ? t.weight : 'medium')) { ctx.fillStyle = INK; ctx.fillRect(gx, gy + g + 0.6, g, 0.4); }
+      }));
       ctx.fillStyle = INK;
       ctx.font = '700 9px "Ubuntu Sans", sans-serif'; ctx.fillText(label === 'Custom' ? '★' : String(i + 1), x + 4, y + 12);
       ctx.font = '500 3.2px "Ubuntu Sans", sans-serif'; ctx.fillText(label, x + 4, y + ch - 8);
