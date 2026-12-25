@@ -384,3 +384,29 @@ body.habit-app { grid-template-rows: var(--header) 1fr; }
 .tile-pick button.active { border-color: var(--accent, #d4572a); }
 .tile-pick img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .linkish { border: 0; background: none; padding: 0; color: var(--accent, #d4572a); text-decoration: underline; cursor: pointer; font: inherit; }
+.layout-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.layout-btn canvas { border-radius: 2px; box-shadow: 0 0 0 1px var(--line); }
+/* рамка выделения не обрезается краем поверхности: ручки видны и за ним */
+.bface svg { overflow: visible; }
+.bface:has(.sel) { z-index: 3; }
+.sel-stem { stroke: var(--sel); stroke-width: 1.5px; vector-effect: non-scaling-stroke; pointer-events: none; }
+.sel-rot { fill: var(--sel); stroke: #fff; stroke-width: 2px; vector-effect: non-scaling-stroke; cursor: grab; }
+.sel-rot:active { cursor: grabbing; }
+.photo-pick { max-height: 104px; overflow-y: auto; margin-bottom: 8px; }
+.match-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.match-chip { width: 30px; height: 30px; padding: 0; border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
+.match-chip:hover { transform: scale(1.08); }
+.match-chip.active { outline: 2px solid var(--sel); outline-offset: 2px; }
+/* режим двигания фото в заливке */
+.pan-hint { display: none; position: absolute; top: 52px; left: 50%; transform: translateX(-50%); z-index: 5; background: var(--sel); color: #fff; font-size: 12px; padding: 6px 12px; border-radius: 999px; box-shadow: 0 4px 14px rgba(0,0,0,.18); pointer-events: none; white-space: nowrap; }
+body.pan-mode .pan-hint { display: block; }
+.viewer { position: relative; }
+body.pan-mode .bface svg, body.pan-mode .bface svg [data-el] { cursor: grab; }
+body.pan-mode .bface svg:active { cursor: grabbing; }
+/* короткое сообщение внизу экрана */
+.toast { position: fixed; left: 50%; bottom: calc(var(--lib, 0px) + 18px); transform: translate(-50%, 20px); z-index: 50; max-width: min(560px, calc(100vw - 32px));
+  background: var(--ink, #1f1d1a); color: #fff; font-size: 13px; padding: 9px 14px; border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.2); opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; }
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
+.toast.warn { background: #a8321f; }
+.design-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.design-btn canvas { border-radius: 2px; box-shadow: 0 0 0 1px var(--line); }

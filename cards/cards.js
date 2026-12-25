@@ -18,24 +18,100 @@ const cardSize = (size = state.size) => SIZES[size] || SIZES.poker;
 
 /* ---------- Состояние ---------- */
 const newCardFrame = (color = '#1f1d1a') => ({ on: true, width: 3.5, radius: 2.5, paint: newBg('color', color) });
+// Готовые раскладки карты: рамка и элементы (картинка карты не меняется). S — размер карты, мм
+const ink = '#1f1d1a', paperW = '#fbfaf8', gold = '#c9a227';
+const LAYOUTS = {
+  blank: { name: 'Blank', make: () => ({ frame: { ...newCardFrame(), on: false }, els: [] }) },
+  framed: { name: 'Framed', make: () => ({ frame: newCardFrame(), els: [] }) },
+  classic: { name: 'Classic', make: S => ({ frame: newCardFrame(), els: [
+    newFrame(S.w / 2, 9.5, { w: S.w - 9, h: 7, r: 1.5, fillA: 0.85, border: '#ffd23f', borderW: 0.4 }),
+    newText(S.w / 2, 9.5, { text: 'Card name', font: 'Righteous', size: 4.2 }),
+    newFrame(S.w / 2, S.h - 15, { w: S.w - 9, h: 20, r: 2, fillA: 0.9, paint: newBg('color', paperW), border: ink, borderW: 0.4 }),
+    newText(S.w / 2, S.h - 15, { text: 'Description', size: 3, color: ink }),
+  ] }) },
+  snapshot: { name: 'Snapshot', make: S => ({ frame: { ...newCardFrame(paperW), width: 3.5, radius: 0 }, els: [
+    newFrame(S.w / 2, S.h - 3.5 - 7, { w: S.w - 7, h: 14, r: 0, fillA: 1, paint: newBg('color', paperW), borderW: 0 }),
+    newText(S.w / 2, S.h - 3.5 - 7, { text: 'Caption', font: 'Permanent Marker', size: 4.5, color: ink }),
+  ] }) },
+  banner: { name: 'Banner', make: S => ({ frame: { ...newCardFrame('#ffffff'), width: 2.5, radius: 2 }, els: [
+    newFrame(S.w / 2, S.h - 12, { w: S.w - 12, h: 10, r: 5, fillA: 1, paint: newBg('color', '#e2337f'), border: '#ffffff', borderW: 0.6 }),
+    newText(S.w / 2, S.h - 12, { text: 'CARD NAME', font: 'Bebas Neue', size: 6 }),
+  ] }) },
+  game: { name: 'Game', make: S => ({ frame: newCardFrame(), els: [
+    newFrame(S.w / 2 - 5, 9.5, { w: S.w - 19, h: 7, r: 1.5, fillA: 0.85, border: '#ffd23f', borderW: 0.4 }),
+    newText(S.w / 2 - 5, 9.5, { text: 'Card name', font: 'Righteous', size: 4 }),
+    newShape('ellipse', S.w - 9.5, 9.5, { w: 9, h: 9, paint: newBg('color', '#ffd23f'), border: ink, borderW: 0.5 }),
+    newText(S.w - 9.5, 9.5, { text: '3', font: 'Luckiest Guy', size: 5.5, color: ink }),
+    newFrame(S.w / 2, S.h - 19, { w: S.w - 9, h: 18, r: 2, fillA: 0.92, paint: newBg('color', paperW), border: ink, borderW: 0.4 }),
+    newText(S.w / 2, S.h - 19, { text: 'What the card does', size: 3, color: ink }),
+    newFrame(S.w - 12.5, S.h - 7.5, { w: 15, h: 7, r: 3.5, fillA: 1, border: '#ffd23f', borderW: 0.4 }),
+    newText(S.w - 12.5, S.h - 7.5, { text: '2 / 3', font: 'Luckiest Guy', size: 4 }),
+  ] }) },
+  arcana: { name: 'Arcana', make: S => ({ frame: { ...newCardFrame(gold), width: 4, radius: 1 }, els: [
+    newFrame(S.w / 2, 9.5, { w: 16, h: 7, r: 3.5, fillA: 0.85, border: gold, borderW: 0.4 }),
+    newText(S.w / 2, 9.5, { text: 'XVII', font: 'Playfair Display', bold: true, size: 3.6, color: '#f3e3b0' }),
+    newFrame(S.w / 2, S.h - 10, { w: S.w - 14, h: 9, r: 1, fillA: 0.9, border: gold, borderW: 0.4 }),
+    newText(S.w / 2, S.h - 10, { text: 'THE STAR', font: 'Playfair Display', bold: true, size: 4, color: '#f3e3b0' }),
+  ] }) },
+  corners: { name: 'Corners', make: S => ({ frame: { ...newCardFrame(), on: false }, els: [
+    newText(8, 10, { text: 'A', font: 'Righteous', size: 8, outline: ink, outlineW: 0.4 }),
+    newText(S.w - 8, S.h - 10, { text: 'A', font: 'Righteous', size: 8, outline: ink, outlineW: 0.4, rot: 180 }),
+  ] }) },
+  headline: { name: 'Headline', make: S => ({ frame: { ...newCardFrame(), width: 3, radius: 1.5 }, els: [
+    newFrame(S.w / 2, 3 + 7, { w: S.w - 6, h: 14, r: 0, fillA: 1, borderW: 0 }),
+    newText(S.w / 2, 3 + 7, { text: 'CARD NAME', font: 'Anton', size: 6 }),
+  ] }) },
+  badge: { name: 'Badge', make: S => ({ frame: { ...newCardFrame('#ffffff'), width: 3, radius: 2.5 }, els: [
+    newShape('burst', S.w - 11, 11, { w: 16, h: 16, paint: newBg('color', '#ffd23f'), border: ink, borderW: 0.4, rot: 12 }),
+    newText(S.w - 11, 11, { text: 'NEW!', font: 'Luckiest Guy', size: 3.6, color: ink, rot: 12 }),
+    newFrame(S.w / 2, S.h - 11, { w: S.w - 10, h: 9, r: 1.5, fillA: 0.9, paint: newBg('color', '#ffffff'), border: ink, borderW: 0.4 }),
+    newText(S.w / 2, S.h - 11, { text: 'Card name', font: 'Righteous', size: 4.2, color: ink }),
+  ] }) },
+  retro: { name: 'Retro', make: S => ({ frame: { ...newCardFrame('#2b2d42'), width: 4.5, radius: 0 }, els: [
+    newFrame(S.w / 2, S.h / 2, { w: S.w - 12, h: S.h - 12, r: 0, fillA: 0, borderW: 0.8, border: '#ffd23f' }),
+    newText(S.w / 2, 11, { text: 'PLAYER 1', font: 'Press Start 2P', size: 2.8, color: '#ffd23f', outline: '#2b2d42', outlineW: 0.4 }),
+    newText(S.w / 2, S.h - 11, { text: 'LEVEL 01', font: 'Press Start 2P', size: 2.4, color: '#ffffff', outline: '#2b2d42', outlineW: 0.4 }),
+  ] }) },
+  rarity: { name: 'Rarity', make: S => ({ frame: { ...newCardFrame(), width: 3.5, radius: 2.5 }, els: [
+    newFrame(S.w / 2, S.h - 13, { w: S.w - 9, h: 14, r: 2, fillA: 0.88, border: '#ffd23f', borderW: 0.4 }),
+    newText(S.w / 2, S.h - 15.5, { text: 'Card name', font: 'Righteous', size: 4.2 }),
+    ...[-6, 0, 6].map(dx => newShape('star', S.w / 2 + dx, S.h - 9.5, { w: 4.5, h: 4.5, paint: newBg('color', '#ffd23f'), borderW: 0 })),
+  ] }) },
+  split: { name: 'Split', make: S => ({ frame: { ...newCardFrame(paperW), width: 3, radius: 1.5 }, els: [
+    newFrame(S.w / 2, S.h - 3 - S.h * 0.19, { w: S.w - 6, h: S.h * 0.38, r: 0, fillA: 1, paint: newBg('color', paperW), borderW: 0 }),
+    newText(S.w / 2, S.h * 0.66, { text: 'Card name', font: 'Playfair Display', bold: true, size: 4.6, color: ink }),
+    newText(S.w / 2, S.h * 0.8, { text: 'A few words about it', size: 3, color: '#56514b' }),
+  ] }) },
+};
+// Готовые рубашки: фон (без фото), рамка и надписи
+const BACKS = {
+  classic: { name: 'Sunburst', make: S => ({ bg: { kind: 'template', tpl: 'rays', c1: '#1f3a8a', c2: '#2f6fed' }, frame: { ...newCardFrame('#ffd23f'), radius: 3 },
+    els: [newText(S.w / 2, S.h / 2, { text: 'MY DECK', font: 'Luckiest Guy', size: 9, outline: ink, outlineW: 0.5 })] }) },
+  pattern: { name: 'Harlequin', make: S => ({ bg: { kind: 'template', tpl: 'harlequin', c1: '#7a1f3d', c2: '#a8325a', ts: 0.8, ta: 0 }, frame: { ...newCardFrame('#f3e3b0'), width: 3, radius: 2 },
+    els: [newShape('ellipse', S.w / 2, S.h / 2, { w: 26, h: 26, paint: newBg('color', '#f3e3b0'), border: '#7a1f3d', borderW: 0.6 }),
+      newText(S.w / 2, S.h / 2, { text: 'MD', font: 'Playfair Display', bold: true, size: 8, color: '#7a1f3d' })] }) },
+  holo: { name: 'Holo', make: S => ({ bg: { kind: 'template', tpl: 'holo', c1: '#ffffff', c2: '#ffffff', ts: 1, ta: 0 }, frame: { ...newCardFrame(), on: false },
+    els: [newText(S.w / 2, S.h / 2, { text: 'MY DECK', font: 'Bungee', size: 7, color: '#ffffff', outline: '#3a2a6e', outlineW: 0.5 })] }) },
+  night: { name: 'Night', make: S => ({ bg: { kind: 'template', tpl: 'sparkles', c1: '#141a33', c2: '#ffe9a8', ts: 1 }, frame: { ...newCardFrame(gold), width: 2.5, radius: 2 },
+    els: [newShape('star', S.w / 2, S.h / 2, { w: 22, h: 22, paint: newBg('color', gold), borderW: 0 })] }) },
+  minimal: { name: 'Minimal', make: S => ({ bg: { kind: 'color', color: '#1f1d1a' }, frame: { ...newCardFrame(gold), width: 1.2, radius: 2.5 },
+    els: [newText(S.w / 2, S.h / 2, { text: 'MY DECK', font: 'Playfair Display', size: 5, color: gold })] }) },
+  blank: { name: 'Blank', make: () => ({ bg: { kind: 'color', color: '#ffffff' }, frame: { ...newCardFrame(), on: false }, els: [] }) },
+};
+const presetsFor = it => isBack(it) ? BACKS : LAYOUTS;
+// раскладка поверх карты: рубашка меняет и фон (фото и кадр фото остаются)
+function applyPreset(it, P) {
+  const L = P.make(cardSize());
+  it.frame = L.frame; it.els = L.els;
+  if (L.bg) it.bg = { ...it.bg, ...L.bg };
+}
+// новая колода начинается с пустой карты; раскладку выбирают в панели
 function newCard(size) {
-  const S = cardSize(size);
-  return {
-    id: uid(), bg: newBg('color', '#d8cfc2'), frame: newCardFrame(),
-    els: [
-      newFrame(S.w / 2, 9.5, { w: S.w - 9, h: 7, r: 1.5, fillA: 0.85, border: '#ffd23f', borderW: 0.4 }),
-      newText(S.w / 2, 9.5, { text: 'Card name', font: 'Righteous', size: 4.2 }),
-      newFrame(S.w / 2, S.h - 15, { w: S.w - 9, h: 20, r: 2, fillA: 0.9, paint: newBg('color', '#fbfaf8'), border: '#1f1d1a', borderW: 0.4 }),
-      newText(S.w / 2, S.h - 15, { text: 'Description', size: 3, color: '#1f1d1a' }),
-    ],
-  };
+  return { id: uid(), bg: newBg('color', '#ffffff'), ...LAYOUTS.blank.make(cardSize(size)) };
 }
 function newBack(size) {
-  const S = cardSize(size);
-  return {
-    id: 'back', bg: newBg('template', '#1f3a8a', { tpl: 'rays', c1: '#1f3a8a', c2: '#2f6fed' }), frame: { ...newCardFrame('#ffd23f'), radius: 3 },
-    els: [newText(S.w / 2, S.h / 2, { text: 'MY DECK', font: 'Luckiest Guy', size: 9, outline: '#1f1d1a', outlineW: 0.5 })],
-  };
+  const L = BACKS.classic.make(cardSize(size));
+  return { id: 'back', ...L, bg: newBg(L.bg.kind, '#1f3a8a', L.bg) };
 }
 const freshState = () => {
   const c = newCard('poker');
@@ -56,10 +132,14 @@ const windowRect = it => {
 const DESIGN = {
   noun: 'card', boxName: 'Box',
   items, active: activeItem,
-  activate(id) { state.active = id; lastTarget = 'bg'; },
+  activate(id) { state.active = id; lastTarget = 'bg'; layoutMsg = null; },
   newAt: () => { const S = cardSize(); return { x: S.w / 2, y: S.h / 2 }; },
   bounds: () => { const S = cardSize(); return { x: 0, y: 0, w: S.w, h: S.h }; },
   bgSize: it => windowRect(it),
+  restore: s => restoreState(s), projectName: 'deck',
+  underClip: it => it.frame.on ? { ...windowRect(it), r: Math.min(it.frame.radius, windowRect(it).w / 2, windowRect(it).h / 2) } : null,
+  frameName: 'card frame',
+  paintRect: (target, it) => target === 'cframe' ? { w: cardSize().w + 2 * BLEED, h: cardSize().h + 2 * BLEED } : windowRect(it),
   origin: () => ({ ox: 0, oy: 0 }),
   paint: (target, it) => target === 'bg' ? it.bg : target === 'cframe' ? it.frame.paint : null,
   paints: it => [it.bg, it.frame.paint],
@@ -82,9 +162,11 @@ function drawCard(c, it, imgFor, withEls = true) {
     const W = windowRect(it);
     c.save(); c.beginPath(); c.roundRect(W.x, W.y, W.w, W.h, Math.min(it.frame.radius, W.w / 2, W.h / 2)); c.clip();
     drawBg(c, it.bg, W, imgFor);
+    // элементы «под рамкой» — в окне картинки, рамка их перекрывает
+    if (withEls) for (const el of it.els) if (el.under) drawEl(c, el, imgFor);
     c.restore();
   } else drawBg(c, it.bg, full, imgFor);
-  if (withEls) for (const el of it.els) drawEl(c, el, imgFor);
+  if (withEls) for (const el of it.els) if (!el.under || !it.frame.on) drawEl(c, el, imgFor);
   c.restore();
 }
 // карта на холсте печати: размер с вылетом, k — px на мм
@@ -135,17 +217,22 @@ function renderPanel() {
     <label class="f">Card size (whole deck)<select data-c="size">${Object.entries(SIZES).map(([id, s]) => opt(id, state.size, s.name)).join('')}</select></label>
     <label class="f check"><input type="checkbox" id="guidesToggle" ${guides ? 'checked' : ''}> Show safe area (not printed)</label>
     <p class="note">Keep text inside the dashed safe area — the cut can be off by a millimetre or two.</p></div>
+    ${`<div class="sec"><h3>${isBack(it) ? 'Back design' : 'Layout'}</h3><div class="layout-grid">${Object.entries(presetsFor(it)).map(([id, L]) => `<button type="button" class="tpl-btn layout-btn" data-layout="${id}" title="${L.name}"><canvas></canvas><span>${L.name}</span></button>`).join('')}</div>
+    <p class="note">${isBack(it) ? 'Replaces the background, frame and texts of the back; a photo on it stays.' : 'Replaces the frame, texts and boxes of this card; the picture stays.'} Undo (Ctrl+Z) brings the old ones back.</p>
+    <div class="row"><button class="btn" data-act="saveLayout" title="${isBack(it) ? 'Download the back — background, frame and texts — as a JSON file' : 'Download this card’s frame, texts and boxes as a JSON file'}">Save ${isBack(it) ? 'back' : 'layout'}…</button>
+    <label class="btn" title="Apply a ${isBack(it) ? 'back' : 'layout'} saved as JSON"><input type="file" accept=".json,application/json" data-c="loadLayout" hidden>Load ${isBack(it) ? 'back' : 'layout'}…</label></div>
+    ${layoutMsg ? `<p class="note${layoutMsg.warn ? ' warn' : ''}">${esc(layoutMsg.text)}</p>` : ''}</div>`}
     ${bgPanel(it.bg, 'Background', { move: 'Drag the picture to reframe it; scroll wheel to zoom.', pick: 'Click a photo in Materials below, or drop one onto the card.' })}
     <div class="sec"><h3>Frame</h3>
     <label class="f check"><input type="checkbox" data-cf="on" ${f.on ? 'checked' : ''}> Frame around the picture</label>
     ${f.on ? `<label class="f">Frame width, mm<input type="range" min="0.5" max="15" step="0.25" value="${f.width}" data-cf="width"></label>
     <label class="f">Picture corner radius<input type="range" min="0" max="10" step="0.25" value="${f.radius}" data-cf="radius"></label>
     ${isBack(it) ? '' : '<button class="btn" data-act="frameAll">Use this frame on all cards</button>'}` : ''}</div>
-    ${f.on ? bgPanel(f.paint, 'Frame fill', { move: 'Use zoom, rotate and flip above to frame the photo.', pick: 'Click in this section, then click a photo in Materials — or drop one onto the frame.' }, 'cframe') : ''}
+    ${f.on ? bgPanel(f.paint, 'Frame fill', { move: 'Press “Move the picture with the mouse”, then drag anywhere on the card; scroll wheel to zoom.', pick: 'Click in this section, then click a photo in Materials — or drop one onto the frame.' }, 'cframe') : ''}
     ${addSection('A box is a rounded panel behind text — color, template or photo. Click an item to edit it, drag to move, drag the round handle to resize.')}
     ${isBack(it) ? '' : `<div class="sec"><div class="row"><button class="btn" data-act="dupCard">Duplicate card</button>
     <button class="btn" data-act="delCard" ${n > 1 ? '' : 'disabled'}>Delete card</button></div></div>`}`;
-  drawTplThumbs();
+  drawTplThumbs(); drawLayoutThumbs(it);
 }
 
 /* ---------- Ввод в панели: колода, рамка карты, экспорт (краски и элементы — в design-kit.js) ---------- */
@@ -176,8 +263,62 @@ panel.addEventListener('input', e => {
     save();
   }
 });
+/* ---------- Свои раскладки: файл JSON ----------
+   В файле — рамка карты и элементы (тексты, плашки, фигуры, картинки) в мм и размер карты, для которой их делали.
+   Фото в файл не попадают: при загрузке ссылки на фото, которых нет в Materials, убираются. */
+let layoutMsg = null; // сообщение под кнопками: { text, warn }
+function saveLayout(it) {
+  const S = cardSize(), back = isBack(it), name = it.els.find(e => e.kind === 'text' && e.text.trim())?.text.trim() || (back ? 'deck' : 'card');
+  // у рубашки в файл идёт и фон — цвет или шаблон (фото — нет)
+  const bg = back ? (({ photo, fx, fy, zoom, rot, mirror, angle, ...rest }) => rest)(it.bg) : undefined;
+  const data = { type: 'printables-card-layout', version: 1, part: back ? 'back' : 'card', size: state.size, w: S.w, h: S.h, ...(bg ? { bg } : {}), frame: it.frame, els: it.els.map(({ id, ...el }) => el) };
+  download(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }), `${back ? 'back' : 'layout'}_${name.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 40) || 'card'}.json`);
+}
+const cleanPaint = p => p && { ...newBg(), ...upgradePaint(p), photo: photos.has(p.photo) ? p.photo : null, tile: photos.has(p.tile) ? p.tile : null };
+async function loadLayout(file, it) {
+  try {
+    const d = JSON.parse(await file.text());
+    if (d?.type !== 'printables-card-layout' || !Array.isArray(d.els)) throw new Error('not a card layout');
+    // сделан для другого размера карты — элементы растягиваются на этот, как при смене размера колоды
+    const S = cardSize(), kx = d.w > 0 ? S.w / d.w : 1, ky = d.h > 0 ? S.h / d.h : 1;
+    const els = d.els.filter(el => el && ['text', 'frame', 'shape', 'image'].includes(el.kind)).map(el => {
+      const n = { ...upgradeEl({ ...el }), id: uid(), x: (+el.x || 0) * kx, y: (+el.y || 0) * ky };
+      if (hasPaint(n)) n.paint = cleanPaint(n.paint);
+      if (n.kind === 'image' && !photos.has(n.photo)) n.photo = null;
+      return n;
+    });
+    it.frame = { ...newCardFrame(), ...(d.frame || {}), paint: cleanPaint(d.frame?.paint) || newBg('color', ink) };
+    it.els = els; selected = null;
+    // фон из файла — только на рубашку (у карты фон — её картинка); фото и кадр остаются свои
+    const withBg = d.bg && isBack(it);
+    if (withBg) { const p = cleanPaint(d.bg); it.bg = { ...p, photo: it.bg.photo, fx: it.bg.fx, fy: it.bg.fy, zoom: it.bg.zoom, rot: it.bg.rot, mirror: it.bg.mirror, angle: it.bg.angle }; }
+    layoutMsg = { text: `Loaded “${file.name}”: ${withBg ? 'background and ' : ''}${els.length} item${els.length === 1 ? '' : 's'}${d.size && d.size !== state.size ? `, adapted from ${SIZES[d.size]?.name.split(' ·')[0] || d.size} size` : ''}.` };
+    changed();
+  } catch (err) {
+    layoutMsg = { text: `Couldn’t load “${file.name}” — it isn’t a layout saved here (${err.message}).`, warn: true };
+    renderPanel();
+  }
+}
+// миниатюры раскладок — с картинкой этой карты
+function drawLayoutThumbs(it) {
+  const S = cardSize();
+  $('#panel').querySelectorAll('[data-layout] canvas').forEach(cv => {
+    const k = 2 * 34 / S.w; cv.width = Math.round(S.w * k); cv.height = Math.round(S.h * k);
+    cv.style.width = '34px'; cv.style.height = `${34 * S.h / S.w}px`;
+    const c = cv.getContext('2d'); c.scale(k, k);
+    const L = presetsFor(it)[cv.parentElement.dataset.layout].make(S);
+    drawCard(c, { ...it, ...L, bg: L.bg ? { ...it.bg, ...L.bg } : it.bg }, previewImg);
+  });
+}
+panel.addEventListener('change', e => {
+  const t = e.target;
+  if (t.dataset.c === 'loadLayout' && t.files?.[0]) { loadLayout(t.files[0], activeItem()); t.value = ''; }
+});
 panel.addEventListener('click', e => {
+  const layout = e.target.closest('[data-layout]')?.dataset.layout;
+  if (layout && presetsFor(activeItem())[layout]) { applyPreset(activeItem(), presetsFor(activeItem())[layout]); selected = null; layoutMsg = null; return changed(); }
   const act = e.target.closest('[data-act]')?.dataset.act, it = activeItem();
+  if (act === 'saveLayout') return saveLayout(it);
   if (act === 'closeExport') { exportPanel = false; renderPanel(); }
   else if (act === 'dlSheet') exportPdf();
   else if (act === 'dlImages') exportImages();
@@ -193,7 +334,7 @@ panel.addEventListener('click', e => {
 function addCard(copyAll) {
   const a = isBack(activeItem()) ? state.cards[state.cards.length - 1] : activeItem(), c = JSON.parse(JSON.stringify(a));
   c.id = uid(); c.els.forEach(el => { el.id = uid(); });
-  if (!copyAll) c.bg = newBg('color', '#d8cfc2');
+  if (!copyAll) c.bg = newBg('color', '#ffffff');
   state.cards.splice(state.cards.indexOf(a) + 1, 0, c);
   state.active = c.id; selected = null; exportPanel = false; lastTarget = 'bg';
   changed();
@@ -432,15 +573,20 @@ function exportCalibration() {
 const INK_DARK = '#1f1d1a';
 
 /* ---------- Запуск (хранение, материалы и Undo — в shared.js) ---------- */
-async function init() {
-  const saved = await loadStudio();
-  if (saved?.v === 1 && saved.cards?.length) {
+// сохранённая колода (из хранилища или файла сцены) → state; false — не колода
+function restoreState(saved) {
+  if (saved?.v !== 1 || !saved.cards?.length) return false;
+  {
     const f = freshState(), fix = c => ({ ...c, bg: { ...newBg(), ...upgradePaint(c.bg) }, frame: { ...newCardFrame(), ...c.frame, paint: { ...newBg(), ...upgradePaint(c.frame?.paint) } }, els: (c.els || []).map(upgradeEl) });
     state = { ...f, size: saved.size in SIZES ? saved.size : 'poker', active: saved.active, exp: { ...f.exp, ...saved.exp },
       back: fix({ ...saved.back, id: 'back' }), cards: saved.cards.map(fix) };
     if (!items().some(c => c.id === state.active)) state.active = state.cards[0].id;
     APP.sanitize();
   }
+  return true;
+}
+async function init() {
+  restoreState(await loadStudio());
   changed();
   histReset();
   analyzeMissing();

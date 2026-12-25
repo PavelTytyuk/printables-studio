@@ -25,34 +25,82 @@ const geo = model => {
   return { ...M, W: 2 * M.seal + 2 * M.back + M.front, H: M.top + M.body + M.bottom, backW: 2 * M.back };
 };
 // лист, на котором рисуется обёртка: половина бумаги или вырезной лист по развёртке
-// На бумаге — два листа обёрток друг над другом. У каждого вылет фона PIECE_BLEED за линию реза,
-// между вылетами — белый промежуток PIECE_SPACE; режут по меткам у краёв бумаги
-const PIECE_BLEED = 2, PIECE_SPACE = 2, PIECE_GAP = 2 * PIECE_BLEED + PIECE_SPACE; // PIECE_GAP — между линиями реза
-// лист обёртки: «половина» бумаги (минус промежуток между листами) или полоса высотой в развёртку; ширина — вся бумага
-const sheetOf = b => { const G = geo(b.model); return G.sheet === 'strip' ? { w: paper.w, h: G.H, trim: true } : { w: paper.w, h: (paper.h - PIECE_GAP) / 2, trim: false }; };
+// На бумаге — два листа обёрток друг над другом, встык, без промежутка и без меток реза: режут где удобно
+// (например, где достаёт гильотина). У полос Compact фон выходит на PIECE_BLEED мм за внешние края
+const PIECE_BLEED = 2;
+// лист обёртки: половина бумаги или полоса высотой в развёртку; ширина — вся бумага
+const sheetOf = b => { const G = geo(b.model); return G.sheet === 'strip' ? { w: paper.w, h: G.H, trim: true } : { w: paper.w, h: paper.h / 2, trim: false }; };
 // центр лицевой панели — туда ставятся новые элементы
 const frontCenter = G => ({ x: G.seal + G.back + G.front / 2, y: G.top + G.body / 2 });
+// положение развёртки на половинке листа (по центру)
+const placement = b => { const G = geo(b.model), half = sheetOf(b); return { G, half, ox: (half.w - G.W) / 2, oy: (half.h - G.H) / 2 }; };
+/* ---------- Готовые дизайны: фон и надписи на лицевой панели ----------
+   make(b) — по развёртке модели бустера: F — центр лицевой панели, t/h — верх и высота тела (без швов),
+   cx/cy — этот центр в долях листа (для центра шаблона фона) */
+const DINK = '#1f1d1a', DGOLD = '#ffd23f';
+function frontBox(b) {
+  const { G, half, ox, oy } = placement(b), F = frontCenter(G);
+  return { G, F, t: G.top, h: G.body, w: G.front, cx: (ox + F.x) / half.w, cy: (oy + F.y) / half.h };
+}
+const DESIGNS = {
+  classic: { name: 'Classic', make: b => { const { F, t, h } = frontBox(b); return { bg: { kind: 'template', tpl: 'rays', c1: '#e2337f', c2: '#f26aa6', tcx: null, tcy: null }, els: [
+    newFrame(F.x, t + h * 0.79, { w: 58, h: 17, r: 4, fillA: 0.85, border: DGOLD, borderW: 0.8 }),
+    newText(F.x, t + h * 0.79, { text: 'BOOSTER', size: 12, color: DGOLD }),
+    newText(F.x, t + h * 0.16, { text: 'MY SET', font: 'Luckiest Guy', size: 9, color: '#ffffff', outline: DINK, outlineW: 0.5 }),
+  ] }; } },
+  holo: { name: 'Holo rare', make: b => { const { F, t, h } = frontBox(b); return { bg: { kind: 'template', tpl: 'holo', c1: '#ffffff', c2: '#ffffff', ts: 1, ta: 0 }, els: [
+    newText(F.x, t + h * 0.15, { text: 'RARE', font: 'Bungee', size: 11, color: '#ffffff', outline: '#3a2a6e', outlineW: 0.6 }),
+    ...[-14, 0, 14].map(dx => newShape('star', F.x + dx, t + h * 0.32, { w: 8, h: 8, paint: newBg('color', '#ffffff'), border: '#3a2a6e', borderW: 0.4 })),
+    newFrame(F.x, t + h * 0.82, { w: 60, h: 13, r: 6.5, fillA: 1, paint: newBg('color', '#3a2a6e'), border: '#ffffff', borderW: 0.6 }),
+    newText(F.x, t + h * 0.82, { text: 'BOOSTER PACK', font: 'Righteous', size: 6, color: '#ffffff' }),
+  ] }; } },
+  manga: { name: 'Manga', make: b => { const { F, t, h, cx, cy } = frontBox(b); return { bg: { kind: 'template', tpl: 'speed', c1: '#ffffff', c2: DINK, ts: 1.4, tcx: cx, tcy: cy }, els: [
+    newShape('burst', F.x, t + h * 0.2, { w: 40, h: 26, paint: newBg('color', '#ffd23f'), border: DINK, borderW: 0.8, rot: -6 }),
+    newText(F.x, t + h * 0.2, { text: 'POW!', font: 'Luckiest Guy', size: 10, color: '#e63946', outline: DINK, outlineW: 0.5, rot: -6 }),
+    newFrame(F.x, t + h * 0.84, { w: 56, h: 12, r: 0, fillA: 1, paint: newBg('color', DINK), borderW: 0 }),
+    newText(F.x, t + h * 0.84, { text: 'VOLUME 1', font: 'Bebas Neue', size: 9, color: '#ffffff' }),
+  ] }; } },
+  night: { name: 'Starlight', make: b => { const { F, t, h } = frontBox(b); return { bg: { kind: 'template', tpl: 'sparkles', c1: '#141a33', c2: '#ffe9a8', ts: 1.2 }, els: [
+    newShape('star', F.x, t + h * 0.42, { w: 30, h: 30, paint: newBg('color', '#c9a227'), borderW: 0 }),
+    newText(F.x, t + h * 0.12, { text: 'STARLIGHT', font: 'Playfair Display', bold: true, size: 8, color: '#f3e3b0' }),
+    newText(F.x, t + h * 0.85, { text: '— 12 CARDS —', font: 'Playfair Display', size: 4, color: '#f3e3b0' }),
+  ] }; } },
+  arcade: { name: 'Arcade', make: b => { const { F, t, h } = frontBox(b); return { bg: { kind: 'template', tpl: 'stripes', c1: '#2b2d42', c2: '#3d3f5c', ts: 1, ta: 0 }, els: [
+    newFrame(F.x, t + h / 2, { w: 60, h: h * 0.86, r: 0, fillA: 0, border: '#f72585', borderW: 1 }),
+    newText(F.x, t + h * 0.18, { text: 'PLAYER 1', font: 'Press Start 2P', size: 4.5, color: DGOLD, outline: '#2b2d42', outlineW: 0.4 }),
+    newText(F.x, t + h * 0.5, { text: 'LEVEL UP', font: 'Bungee', size: 10, color: '#4cc9f0', outline: '#2b2d42', outlineW: 0.5 }),
+    newText(F.x, t + h * 0.84, { text: 'INSERT COIN', font: 'Press Start 2P', size: 3.4, color: '#ffffff' }),
+  ] }; } },
+  kraft: { name: 'Kraft', make: b => { const { F, t, h } = frontBox(b); return { bg: { kind: 'template', tpl: 'grain', c1: '#c9a47a', c2: '#7a5a3a', ts: 1 }, els: [
+    newFrame(F.x, t + h / 2, { w: 52, h: 34, r: 2, fillA: 1, paint: newBg('color', '#f6efe3'), border: DINK, borderW: 0.5 }),
+    newText(F.x, t + h / 2 - 5, { text: 'Handmade', font: 'Permanent Marker', size: 8, color: DINK }),
+    newText(F.x, t + h / 2 + 7, { text: 'LIMITED EDITION', font: 'Bebas Neue', size: 4.5, color: '#8a6a4f' }),
+  ] }; } },
+  minimal: { name: 'Minimal', make: b => { const { F, t, h } = frontBox(b); return { bg: { kind: 'color', color: '#f4f1ec' }, els: [
+    newFrame(F.x, t + h / 2, { w: 54, h: h * 0.8, r: 3, fillA: 0, border: DINK, borderW: 0.4 }),
+    newText(F.x, t + h * 0.45, { text: 'my set', font: 'Playfair Display', size: 9, color: DINK }),
+    newText(F.x, t + h * 0.58, { text: 'BOOSTER', font: 'Ubuntu Sans', size: 3.4, color: '#8d877e' }),
+  ] }; } },
+  blank: { name: 'Blank', make: () => ({ bg: { kind: 'color', color: '#ffffff' }, els: [] }) },
+};
+// дизайн на бустер: фон (фото поверх остаётся) и надписи
+function applyDesign(b, D) {
+  const L = D.make(b);
+  b.bg = { ...b.bg, ...L.bg }; b.els = L.els;
+}
 function newBooster() {
-  const G = geo('poker'), fx = frontCenter(G).x;
-  return {
-    id: uid(), model: 'poker', bg: newBg('template'),
-    els: [
-      newFrame(fx, 92, { w: 58, h: 17, r: 4, fillA: 0.85, border: '#ffd23f', borderW: 0.8 }),
-      newText(fx, 92, { text: 'BOOSTER', size: 12, color: '#ffd23f' }),
-      newText(fx, 34, { text: 'MY SET', font: 'Luckiest Guy', size: 9, color: '#ffffff', outline: '#1f1d1a', outlineW: 0.5 }),
-    ],
-  };
+  const b = { id: uid(), model: 'poker', bg: newBg('template'), els: [] };
+  applyDesign(b, DESIGNS.classic);
+  return b;
 }
 const freshState = () => {
   const b = newBooster();
-  return { v: 2, boosters: [b], active: b.id, geo: {}, exp: { mode: 'sheet', format: 'png', copies: 1, cutMark: true, foldMarks: false } };
+  return { v: 2, boosters: [b], active: b.id, geo: {}, exp: { mode: 'sheet', format: 'png', copies: 1, foldMarks: false } };
 };
 let state = freshState();
 let guides = true;      // направляющие панелей и швов поверх превью (не печатаются)
 let view = 'flat';      // 'flat' — развёртка (редактирование); 'packed' — как бустер выглядит собранным
 const activeBooster = () => state.boosters.find(b => b.id === state.active) || state.boosters[0];
-// положение развёртки на половинке листа (по центру)
-const placement = b => { const G = geo(b.model), half = sheetOf(b); return { G, half, ox: (half.w - G.W) / 2, oy: (half.h - G.H) / 2 }; };
 // что общий редактор (design-kit.js) знает о бустерах
 const DESIGN = {
   noun: 'wrapper', boxName: 'Frame',
@@ -61,6 +109,7 @@ const DESIGN = {
   newAt: b => frontCenter(geo(b.model)),
   bounds: b => { const { half, ox, oy } = placement(b); return { x: -ox, y: -oy, w: half.w, h: half.h }; },
   bgSize: b => sheetOf(b),
+  restore: s => restoreState(s), projectName: 'boosters',
   origin: b => placement(b),
   paint: (target, b) => target === 'bg' ? b.bg : null,
   paints: b => [b.bg],
@@ -200,11 +249,13 @@ function renderPanel() {
     <div class="geo-grid">${GEO_KEYS.map(([key, label]) => `<label class="f">${label}<input type="number" min="0" max="200" step="0.1" value="${fmt(geo(b.model)[key])}" data-geo="${key}"></label>`).join('')}</div>
     <p class="note">${(() => { const G = geo(b.model); return `Wrapper ${fmt(G.W)} × ${fmt(G.H)} mm${G.sheet === 'strip' ? ` on a full-width ${paper.name} strip ${fmt(G.H)} mm tall` : ` on a half ${paper.name} sheet`}.`; })()} Changes apply to every ${MODELS[b.model].name.split(' ·')[0]} booster.</p>
     <button class="btn block" data-act="geoReset" ${state.geo?.[b.model] ? '' : 'disabled'}>Reset to default sizes</button></details></div>
+    <div class="sec"><h3>Design</h3><div class="design-grid">${Object.entries(DESIGNS).map(([id, D]) => `<button type="button" class="tpl-btn design-btn" data-design="${id}" title="${D.name}"><canvas></canvas><span>${D.name}</span></button>`).join('')}</div>
+    <p class="note">Replaces the background and the texts and frames of this booster; a photo on the background stays. Undo (Ctrl+Z) brings the old ones back.</p></div>
     ${bgPanel(b.bg, 'Background · whole wrapper', { move: 'Drag the background to reframe it; scroll wheel to zoom.', pick: 'Click a photo in Materials below (or drop one onto the wrapper) to put it on top of the background.' })}
     ${addSection('New items appear on the front. Click an item to edit it, drag to move, drag the round handle to resize. The front may shift a little when packing — keep important things away from its edges.')}
     <div class="sec"><div class="row"><button class="btn" data-act="dupBooster">Duplicate booster</button>
     <button class="btn" data-act="delBooster" ${n > 1 ? '' : 'disabled'}>Delete booster</button></div></div>`;
-  drawTplThumbs();
+  drawTplThumbs(); drawDesignThumbs(b);
 }
 
 /* ---------- Ввод в панели: настройки бустера и экспорт (краски и элементы — в design-kit.js) ---------- */
@@ -232,7 +283,19 @@ panel.addEventListener('input', e => {
     save();
   }
 });
+// миниатюры дизайнов — на развёртке этого бустера, с его фото
+function drawDesignThumbs(b) {
+  const { half } = placement(b);
+  $('#panel').querySelectorAll('[data-design] canvas').forEach(cv => {
+    const W = 64, k = 2 * W / half.w; cv.width = Math.round(half.w * k); cv.height = Math.round(half.h * k);
+    cv.style.width = `${W}px`; cv.style.height = `${W * half.h / half.w}px`;
+    const L = DESIGNS[cv.parentElement.dataset.design].make(b), c = cv.getContext('2d');
+    c.scale(k, k); drawSheet(c, { ...b, bg: { ...b.bg, ...L.bg }, els: L.els }, previewImg);
+  });
+}
 panel.addEventListener('click', e => {
+  const design = e.target.closest('[data-design]')?.dataset.design;
+  if (design && DESIGNS[design]) { applyDesign(activeBooster(), DESIGNS[design]); selected = null; return changed(); }
   const act = e.target.closest('[data-act]')?.dataset.act, b = activeBooster();
   if (act === 'closeExport') { exportPanel = false; renderPanel(); }
   else if (act === 'dlSheet') exportPdf();
@@ -332,10 +395,9 @@ function renderExportPanel() {
     <label class="f">Export as<select data-ex="mode">${opt('sheet', x.mode, 'Sheets for printing (PDF)')}${opt('images', x.mode, 'Images, one wrapper each')}</select></label></div>`;
   if (x.mode === 'sheet') html += `<div class="sec">
     <label class="f">Copies of each booster<input type="number" min="1" max="50" step="1" value="${x.copies}" data-ex="copies"></label>
-    <label class="f check"><input type="checkbox" data-ex="cutMark" ${x.cutMark ? 'checked' : ''}> Cut marks at the paper edges</label>
     <label class="f check"><input type="checkbox" data-ex="foldMarks" ${x.foldMarks ? 'checked' : ''}> Small fold marks at the paper edge</label>
     <p class="note" id="packNote">${packNote()}</p>
-    <p class="note">Print at 100% (“actual size”), without “fit to page”. Cut across at the marks — the background runs ${PIECE_BLEED} mm past each cut, so a slightly off cut leaves no white edge (between the wrappers there is a ${PIECE_SPACE} mm blank strip).${half ? ' Standard: the whole piece goes into the press.' : ''}${trim ? ' Compact: also cut at the outer marks.' : ''}</p>
+    <p class="note">Print at 100% (“actual size”), without “fit to page”. The two wrappers touch, with no gap and no cut marks — cut between them wherever suits your cutter.${half ? ' Standard: each half goes into the press whole.' : ''}${trim ? ` Compact: the strips sit in the middle of the paper; their background runs ${PIECE_BLEED} mm past the top and bottom, so trim those edges a little inside.` : ''}</p>
     <button class="btn primary block" data-act="dlSheet">Download PDF</button></div>`;
   else html += `<div class="sec">
     <label class="f">Format<select data-ex="format">${opt('png', x.format, 'PNG')}${opt('jpg', x.format, 'JPG')}</select></label>
@@ -360,25 +422,22 @@ function exportPdf() {
       cv.width = Math.round(paper.w * k); cv.height = Math.round(paper.h * k);
       const ctx = cv.getContext('2d');
       ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cv.width, cv.height);
-      // два листа друг над другом: стандартные — от верхнего и нижнего края бумаги, полосы Compact — по центру;
-      // между линиями реза PIECE_GAP: вылет одного, белый промежуток, вылет другого
-      const S = sheetOf(pg[0]), y0 = S.trim ? (paper.h - 2 * S.h - PIECE_GAP) / 2 : 0, bp = Math.round(PIECE_BLEED * k);
-      const ys = pg.map((b, j) => y0 + j * (S.h + PIECE_GAP));
+      // два листа друг над другом встык: стандартные — половины бумаги, полосы Compact — по центру.
+      // Каждый рисуется со своим вылетом и обрезается по шву (целая строка пикселей) — без белой щели и без нахлёста
+      const S = sheetOf(pg[0]), y0 = S.trim ? (paper.h - 2 * S.h) / 2 : 0, bp = Math.round(PIECE_BLEED * k);
+      const ys = pg.map((b, j) => y0 + j * S.h), seam = Math.round((y0 + S.h) * k);
       pg.forEach((b, j) => {
         const tc = document.createElement('canvas');
         tc.width = Math.round(S.w * k) + 2 * bp; tc.height = Math.round(S.h * k) + 2 * bp;
         composeHalf(tc.getContext('2d'), b, k, imgFor, PIECE_BLEED);
+        ctx.save(); ctx.beginPath();
+        if (pg.length > 1) j ? ctx.rect(0, seam, cv.width, cv.height - seam) : ctx.rect(0, 0, cv.width, seam);
+        else ctx.rect(0, 0, cv.width, cv.height);
+        ctx.clip();
         ctx.drawImage(tc, -bp, Math.round(ys[j] * k) - bp);
+        ctx.restore();
         drawFoldMarks(ctx, k, b, 0, ys[j]);
       });
-      // метки реза у левого и правого края — на каждой линии реза, кроме краёв самой бумаги
-      if (state.exp.cutMark) {
-        ctx.save(); ctx.scale(k, k); ctx.strokeStyle = '#000'; ctx.lineWidth = 0.25;
-        ys.flatMap(y => [y, y + S.h]).filter(y => y > 0.5 && y < paper.h - 0.5).forEach(y => {
-          ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(8, y); ctx.moveTo(paper.w - 8, y); ctx.lineTo(paper.w, y); ctx.stroke();
-        });
-        ctx.restore();
-      }
       out.push({ bytes: new Uint8Array(await (await canvasBlob(cv, 'image/jpeg', 0.94)).arrayBuffer()), W: cv.width, H: cv.height });
     }
     download(makePdf(out), `boosters_${paper.name}.pdf`);
@@ -399,9 +458,10 @@ function exportImages() {
 }
 
 /* ---------- Запуск (хранение, материалы и Undo — в shared.js) ---------- */
-async function init() {
-  const saved = await loadStudio();
-  if ((saved?.v === 1 || saved?.v === 2) && saved.boosters?.length) {
+// сохранённые бустеры (из хранилища или файла сцены) → state; false — не бустеры
+function restoreState(saved) {
+  if (!(saved?.v === 1 || saved?.v === 2) || !saved.boosters?.length) return false;
+  {
     const f = freshState();
     state = { ...f, active: saved.active, geo: saved.geo || {}, exp: { ...f.exp, ...saved.exp }, boosters: saved.boosters.map(b => {
       const model = b.model in MODELS ? b.model : 'poker', G = geo(model);
@@ -417,6 +477,10 @@ async function init() {
     if (!state.boosters.some(b => b.id === state.active)) state.active = state.boosters[0].id;
     APP.sanitize();
   }
+  return true;
+}
+async function init() {
+  restoreState(await loadStudio());
   changed();
   histReset();
   analyzeMissing();

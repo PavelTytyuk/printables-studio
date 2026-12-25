@@ -204,6 +204,8 @@ const newShape = (shape, x, y, over = {}) => ({ id: uid(), kind: 'shape', shape,
 // картинка: фото или логотип целиком (без обрезки), w — ширина в мм, высота — по пропорциям снимка
 const newImage = (x, y, photo = null) => ({ id: uid(), kind: 'image', x, y, w: 30, photo, opacity: 1, mirror: false, rot: 0 });
 const hasPaint = el => el.kind === 'frame' || el.kind === 'shape';
+// элементы под рамкой карты держатся в начале списка (в своём порядке)
+const sortUnder = item => { item.els = [...item.els.filter(e => e.under), ...item.els.filter(e => !e.under)]; };
 const imgAspect = el => { const p = el.photo && photos.get(el.photo); return p ? p.h / p.w : 0.75; };
 // старые рамки: заливка была только цветом (fill)
 // фон краски — цвет или шаблон, фото — отдельный слой поверх (layered). Раньше фото было третьим видом фона:
@@ -249,8 +251,18 @@ function bgFit(bg, R, p) {
   const BW = R.w * ca + R.h * sa, BH = R.w * sa + R.h * ca;
   const [pw, ph] = rotDims(p, bg.rot), s = Math.max(BW / pw, BH / ph) * bg.zoom;
   const hx = BW / 2 / (pw * s), hy = BH / 2 / (ph * s);
-  bg.fx = clamp(bg.fx, hx, 1 - hx); bg.fy = clamp(bg.fy, hy, 1 - hy);
+  // больше области — фото не отходит от края (нет пустоты); меньше (zoom < 1) — фото не выходит за область
+  const lim = (f, h) => h <= 0.5 ? clamp(f, h, 1 - h) : clamp(f, 1 - h, h);
+  bg.fx = lim(bg.fx, hx); bg.fy = lim(bg.fy, hy);
   return { s, dw: pw * s, dh: ph * s };
+}
+// zoom, при котором фото видно целиком (вписано в область), и меньше которого уменьшать не дают
+const ZOOM_MIN = 0.2;
+function fitWholeZoom(bg, R) {
+  const p = photos.get(bg.photo); if (!p) return 1;
+  const a = (bg.angle || 0) * Math.PI / 180, ca = Math.abs(Math.cos(a)), sa = Math.abs(Math.sin(a));
+  const BW = R.w * ca + R.h * sa, BH = R.w * sa + R.h * ca, [pw, ph] = rotDims(p, bg.rot);
+  return Math.max(ZOOM_MIN, Math.min(BW / pw, BH / ph) / Math.max(BW / pw, BH / ph));
 }
 function drawBg(c, bg, R, imgFor) {
   // сначала фон (шаблон или цвет), потом фото поверх — сквозь прозрачные места PNG виден фон
@@ -311,6 +323,15 @@ async function prepareAssets(list) {
 
 /* ---------- Состояние редактора ---------- */
 let exportPanel = false;
+// режим «двигать фото в заливке»: target краски ('el' — выбранный элемент, или краска продукта, напр. рамка карты).
+// Пока он включён, перетаскивание по поверхности двигает это фото, колёсико — масштабирует
+let panMode = null;
+const panRect = (t, item) => { const el = t === 'el' ? selEl() : null; return el ? { w: el.w, h: el.h, rot: el.rot || 0 } : { ...(DESIGN.paintRect?.(t, item) || DESIGN.bgSize(item)), rot: 0 }; };
+const panPaint = () => { const bg = panMode && paintOf(panMode); return bg?.photo && photos.has(bg.photo) ? bg : null; };
+// подсказка над холстом, пока включён режим двигания фото
+let panHint = null;
+function setPanMode(t) {
+  if (!panHint) { panHint = Object.assign(document.createElement('div'), { className: 'pan-hint', innerHTML: 'Moving the picture — drag to move, scroll to zoom · <b>Esc</b> or double-click to finish' }); sheets.parentElement.append(panHint); } panMode = t; document.body.classList.toggle('pan-mode', !!t); renderSheets(); renderPanel(); }
 let selected = null;    // id выбранной надписи или рамки (на текущей поверхности)
 let editing = null;     // id надписи, которая сейчас правится прямо на поверхности
 let viewScaleNow = 1;   // px на мм текущей поверхности в превью — для поля ввода поверх надписи
@@ -401,16 +422,30 @@ function elSvg(el) {
     ${el.outlineW > 0 ? `stroke="${esc(el.outline)}" stroke-width="${el.outlineW * 2}" stroke-linejoin="round" paint-order="stroke"` : ''}${tr}>${
     T.lines.map((t, i) => `<tspan x="${T.ax}" y="${T.base[i]}">${esc(t) || ' '}</tspan>`).join('')}</text>`;
 }
+// рамка выделения: ручки размера на всех углах (у линии — на концах), сверху — ручка поворота.
+// Рисуется поверх всего и не обрезается краем поверхности, поэтому ручки видны и за ней
 function selSvg(el, k) {
-  const B = elBox(el), pad = 1, hr = 7 / k, w = B.w + 2 * pad, h = B.h + 2 * pad;
-  return `<g transform="rotate(${el.rot || 0} ${el.x} ${el.y})"><rect x="${el.x - w / 2}" y="${el.y - h / 2}" width="${w}" height="${h}" class="sel-box"/>
-    <circle cx="${el.x + w / 2}" cy="${el.y + h / 2}" r="${hr}" class="sel-handle" data-handle="${el.id}"/></g>`;
+  const B = elBox(el), pad = 1, hr = 6 / k, w = B.w + 2 * pad, h = B.h + 2 * pad, line = el.kind === 'shape' && el.shape === 'line';
+  const corners = line ? [[-1, 0], [1, 0]] : [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+  const top = el.y - h / 2, knob = top - 22 / k, a = (el.rot || 0) * Math.PI / 180;
+  // курсор — по диагонали угла с учётом поворота элемента
+  const cur = (sx, sy) => { const d = ((Math.atan2(sy, sx) + a) * 180 / Math.PI % 180 + 180) % 180; return d < 22.5 || d >= 157.5 ? 'ew-resize' : d < 67.5 ? 'nwse-resize' : d < 112.5 ? 'ns-resize' : 'nesw-resize'; };
+  return `<g class="sel" transform="rotate(${el.rot || 0} ${el.x} ${el.y})"><rect x="${el.x - w / 2}" y="${top}" width="${w}" height="${h}" class="sel-box"/>
+    <line x1="${el.x}" y1="${top}" x2="${el.x}" y2="${knob}" class="sel-stem"/>
+    <circle cx="${el.x}" cy="${knob}" r="${hr}" class="sel-rot" data-handle="${el.id}" data-rot="1"><title>Drag to rotate (Shift — by 15°)</title></circle>
+    ${corners.map(([sx, sy]) => `<circle cx="${el.x + sx * w / 2}" cy="${el.y + sy * h / 2}" r="${hr}" class="sel-handle" data-handle="${el.id}" data-corner="${sx},${sy}" style="cursor:${cur(sx, sy)}"/>`).join('')}</g>`;
 }
 // элементы поверхности и рамка выделения (только у текущей), k — px на мм
 function itemElsSvg(item, k) {
   svgK = k;
+  if (panMode && !panPaint()) { panMode = null; document.body.classList.remove('pan-mode'); } // фото убрали или сняли выделение
   const sel = item === DESIGN.active() ? selEl() : null;
-  return item.els.map(elSvg).join('') + (sel && sel.id !== editing ? selSvg(sel, k) : '');
+  // элементы обрезаются по краю поверхности (как при печати), рамка выделения — нет
+  // элементы «под рамкой» (у карт) видны только в окне картинки — рамка лежит поверх них
+  const B = DESIGN.bounds(item), U = DESIGN.underClip?.(item), under = U ? item.els.filter(e => e.under) : [], over = U ? item.els.filter(e => !e.under) : item.els;
+  const underSvg = under.length ? `<clipPath id="under-${item.id}"><rect x="${U.x}" y="${U.y}" width="${U.w}" height="${U.h}" rx="${U.r}"/></clipPath><g clip-path="url(#under-${item.id})">${under.map(elSvg).join('')}</g>` : '';
+  return `<clipPath id="surf-${item.id}"><rect x="${B.x}" y="${B.y}" width="${B.w}" height="${B.h}"/></clipPath><g clip-path="url(#surf-${item.id})">${underSvg}${over.map(elSvg).join('')}</g>`
+    + (sel && sel.id !== editing ? selSvg(sel, k) : '');
 }
 function beginRebuild() {
   const old = sheets.querySelector('.text-edit');
@@ -471,14 +506,14 @@ const pickTarget = () => { const el = selEl(); return el?.kind === 'image' ? 'im
 function bgPanel(bg, title, hint, target = 'bg') {
   const kinds = [['color', 'Color'], ['template', 'Template']];
   let html = `<div class="sec" data-target="${target}"><h3>${title}</h3><div class="seg wide">${kinds.map(([k, l]) => `<button data-bgkind="${k}" class="${bg.kind === k ? 'active' : ''}">${l}</button>`).join('')}</div>`;
-  const match = matchSource(bg, target) ? `<button class="btn" data-act="matchPic" title="Colors from the picture — click again for another combination">Match picture</button>` : '';
+  const match = matchHtml(bg, target);
   if (bg.kind === 'template') {
     const T = TEMPLATES[bg.tpl] || TEMPLATES.rays, has = k => T.p.includes(k);
     html += `<div class="tpl-grid">${Object.entries(TEMPLATES).map(([id, t]) => `<button type="button" class="tpl-btn${bg.tpl === id ? ' active' : ''}" data-tpl="${id}" title="${t.name}"><canvas width="60" height="80"></canvas><span>${t.name}</span></button>`).join('')}</div>`;
     if (bg.tpl === 'tile') html += photos.size ? `<div class="f">Image to tile<div class="tile-pick">${[...photos.keys()].map(id => `<button type="button" class="${bg.tile === id ? 'active' : ''}" data-tile="${id}"><img src="${photos.get(id).url}" alt=""></button>`).join('')}</div></div>`
       : `<p class="note">Upload a photo or logo to Materials below to tile it.</p>`;
     html += `<div class="row"><label class="f">Color 1<input type="color" value="${esc(bg.c1)}" data-bg="c1"></label><label class="f">Color 2<input type="color" value="${esc(bg.c2)}" data-bg="c2"></label></div>
-    <div class="row"><button class="btn" data-act="swapColors">⇅ Swap colors</button>${match}</div>`;
+    <button class="btn" data-act="swapColors">⇅ Swap colors</button>${match}`;
     if (has('s')) html += `<label class="f">${bg.tpl === 'speed' ? 'Empty center' : bg.tpl === 'glow' ? 'Glow size' : bg.tpl === 'rays' ? 'Ray width' : 'Pattern size'}<input type="range" min="0.3" max="3" step="0.01" value="${bg.ts || 1}" data-bg="ts"></label>`;
     if (has('a')) html += `<label class="f"><span class="label-row">Pattern angle: <output class="tangle-out">${fmtAngle(bg.ta || 0)}</output><button type="button" class="icon-btn" data-act="ta0" title="Reset angle" aria-label="Reset angle">↺</button></span>
       <input type="range" min="-180" max="180" step="1" value="${bg.ta || 0}" data-bg="ta"></label>`;
@@ -487,23 +522,29 @@ function bgPanel(bg, title, hint, target = 'bg') {
       <p class="note">${target === 'bg' ? 'Or drag the background (with a picture on top — hold Shift). ' : ''}<button type="button" class="linkish" data-act="tc0">Reset center</button></p>`; }
     if (has('r')) html += `<button class="btn" data-act="reseed">⟳ Shuffle</button>`;
   }
-  else html += `<label class="f">Color<input type="color" value="${esc(bg.color)}" data-bg="color"></label>${match ? `<div class="row">${match}</div>` : ''}`;
+  else html += `<label class="f">Color<input type="color" value="${esc(bg.color)}" data-bg="color"></label>${match}`;
   // фото — отдельный слой поверх фона
-  html += `<h4 class="sub">Picture on top</h4>`;
-  html += bg.photo && photos.has(bg.photo) ? `<label class="f">Zoom<input type="range" min="1" max="5" step="0.01" value="${bg.zoom}" data-bg="zoom"></label>
+  // фото из Materials — миниатюрами прямо здесь: клик ставит снимок в эту краску (повторный клик по выбранному — убирает)
+  const pick = photos.size ? `<div class="tile-pick photo-pick">${[...photos.keys()].map(id => `<button type="button" class="${bg.photo === id ? 'active' : ''}" data-pickphoto="${id}" title="${bg.photo === id ? 'Remove this picture' : 'Use this picture'}"><img src="${photos.get(id).url}" alt=""></button>`).join('')}</div>`
+    : `<p class="note">Upload photos to Materials below to put one here.</p>`;
+  html += `<h4 class="sub">Picture on top</h4>${pick}`;
+  html += bg.photo && photos.has(bg.photo) ? `<label class="f">Zoom<input type="range" min="${ZOOM_MIN}" max="5" step="0.01" value="${bg.zoom}" data-bg="zoom"></label>
     ${rotateRow('data-act')}
     <label class="f"><span class="label-row">Adjust angle: <output class="angle-out">${fmtAngle(bg.angle)}</output><button type="button" class="icon-btn" data-act="angle0" title="Reset angle" aria-label="Reset angle">↺</button></span>
       <input type="range" min="-45" max="45" step="0.5" value="${bg.angle || 0}" data-bg="angle"></label>
-    <div class="row"><button class="btn" data-act="bgCenter">Reset framing</button><button class="btn" data-act="bgRemove">Remove picture</button></div>
+    ${target === 'bg' ? '' : `<button class="btn block${panMode === target ? ' armed' : ''}" data-act="panMode">${panMode === target ? '✓ Done moving the picture' : '✥ Move the picture with the mouse'}</button>`}
+    <div class="row"><button class="btn" data-act="bgWhole" title="Zoom out until the whole picture fits">Fit whole picture</button><button class="btn" data-act="bgCenter">Reset framing</button></div>
+    <button class="btn" data-act="bgRemove">Remove picture</button>
     <p class="note">${hint.move}</p>`
-    : `<p class="note">${hint.pick}</p>`;
+    : photos.size ? `<p class="note">Pick a photo above, or drag one from Materials onto the design.</p>` : '';
   return html + '</div>';
 }
 function elPanel(el) {
   const common = `<label class="f"><span class="label-row">Rotation: <output id="rotOut">${fmtAngle(el.rot)}</output><button type="button" class="icon-btn" data-act="rot0" title="Reset rotation">↺</button></span>
       <input type="range" min="-180" max="180" step="1" value="${el.rot || 0}" data-elp="rot"></label>
     <div class="row"><button class="btn" data-act="rot90l" title="Rotate 90° counterclockwise">↺ 90°</button><button class="btn" data-act="rot90r" title="Rotate 90° clockwise">90° ↻</button></div>
-    <div class="row"><button class="btn" data-act="forward" title="Bring forward">↑ Forward</button><button class="btn" data-act="backward" title="Send backward">↓ Backward</button></div>
+    <div class="row"><button class="btn" data-act="forward" title="Bring forward">↑ Forward</button><button class="btn" data-act="backward" title="Send backward${DESIGN.underClip?.(DESIGN.active()) ? ' (from the bottom — behind the frame)' : ''}">↓ Backward</button></div>
+    ${DESIGN.underClip?.(DESIGN.active()) ? `<label class="f check"><input type="checkbox" data-elp="under" ${el.under ? 'checked' : ''}> Behind the ${DESIGN.frameName || 'frame'}</label>` : ''}
     <div class="row"><button class="btn" data-act="dupEl">Duplicate</button><button class="btn" data-act="copyEl" title="Copy (Ctrl+C) — then Paste on any ${DESIGN.noun}">Copy</button><button class="btn" data-act="delEl">Delete</button></div>`;
   const box = DESIGN.boxName || 'Frame';
   if (el.kind === 'image') return `<div class="sec">${panelTitle('Image', 'deselect')}
@@ -524,7 +565,7 @@ function elPanel(el) {
     <div class="row"><label class="f">${line ? 'Color' : 'Outline'}<input type="color" value="${esc(el.border)}" data-elp="border"></label>
     <label class="f">${line ? 'Thickness' : 'Outline'}, mm<input type="number" min="0" max="10" step="0.1" value="${el.borderW}" data-elp="borderW"></label></div>
     ${common}</div>
-    ${line ? '' : bgPanel(el.paint, 'Fill', { move: 'Alt- or Shift-drag the shape to move the photo inside it; scroll wheel over it to zoom.', pick: 'Click a photo in Materials while this shape is selected, or drop one onto it.' }, 'el')}
+    ${line ? '' : bgPanel(el.paint, 'Fill', { move: 'Double-click the shape (or use the button above) and drag to move the photo inside it; scroll wheel over it to zoom.', pick: 'Click a photo in Materials while this shape is selected, or drop one onto it.' }, 'el')}
     ${doneButton('deselect')}`;
   }
   if (el.kind === 'frame') return `<div class="sec">${panelTitle(box, 'deselect')}
@@ -535,7 +576,7 @@ function elPanel(el) {
     <div class="row"><label class="f">Border<input type="color" value="${esc(el.border)}" data-elp="border"></label>
     <label class="f">Border, mm<input type="number" min="0" max="5" step="0.1" value="${el.borderW}" data-elp="borderW"></label></div>
     ${common}</div>
-    ${bgPanel(el.paint, 'Fill', { move: `Alt- or Shift-drag the ${box.toLowerCase()} to move the photo inside it; scroll wheel over it to zoom.`, pick: `Click a photo in Materials while this ${box.toLowerCase()} is selected, or drop one onto it.` }, 'el')}
+    ${bgPanel(el.paint, 'Fill', { move: `Double-click the ${box.toLowerCase()} (or use the button above) and drag to move the photo inside it; scroll wheel over it to zoom.`, pick: `Click a photo in Materials while this ${box.toLowerCase()} is selected, or drop one onto it.` }, 'el')}
     ${doneButton('deselect')}`;
   return `<div class="sec">${panelTitle('Text', 'deselect')}
     <p class="note">Double-click the text on the ${DESIGN.noun} to type in place. Enter adds a line; Esc or a click outside finishes.</p>
@@ -562,8 +603,8 @@ function drawTplThumbs() {
 }
 /* ---------- Цвета из картинки ----------
    Главные цвета снимка (k-средних по уменьшенной копии, прозрачные места не считаются).
-   Повторный клик — следующая пара: основной цвет + самый непохожий на него из заметных. */
-const palettes = new Map(), matchStep = new Map();
+   В панели — сразу все варианты: у шаблона пары «фон + узор», у цвета — отдельные цвета. Клик — применить. */
+const palettes = new Map(), paletteWait = new Set();
 // откуда брать цвета: картинка поверх этой краски, иначе картинка на фоне поверхности, иначе первая картинка-элемент
 const matchSource = (bg, target) => {
   const item = DESIGN.active(), ok = id => id && photos.has(id) ? id : null;
@@ -577,7 +618,7 @@ async function paletteOf(id) {
   const c = cv.getContext('2d'); c.drawImage(bmp, 0, 0);
   const d = c.getImageData(0, 0, w, h).data, px = [];
   for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 128) px.push([d[i], d[i + 1], d[i + 2]]);
-  if (!px.length) return [];
+  if (!px.length) { palettes.set(id, { colors: [], pairs: [] }); return palettes.get(id); }
   const dist = (a, b) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2;
   // начальные центры — как можно дальше друг от друга
   const K = Math.min(6, px.length), C = [px[Math.floor(px.length / 2)]];
@@ -591,22 +632,28 @@ async function paletteOf(id) {
   const hex = q => '#' + q.map(v => Math.round(v).toString(16).padStart(2, '0')).join('');
   const out = C.map((q, i) => ({ q, n: cnt[i] })).filter(x => x.n > px.length * 0.03).sort((a, b) => b.n - a.n).map(x => ({ ...x, hex: hex(x.q) }));
   // пары «фон + узор»: фон — от самого частого цвета, к нему — сначала самый контрастный
+  const groups = out.map(a => out.filter(b => b !== a && dist(a.q, b.q) > 60 ** 2).sort((x, y) => dist(a.q, y.q) - dist(a.q, x.q)).map(b => ({ c1: a.hex, c2: b.hex })));
+  // по очереди из каждой группы — чтобы среди первых вариантов были разные фоны
   const pairs = [];
-  for (const a of out) pairs.push(...out.filter(b => b !== a && dist(a.q, b.q) > 60 ** 2).sort((x, y) => dist(a.q, y.q) - dist(a.q, x.q)).map(b => ({ c1: a.hex, c2: b.hex })));
+  for (let i = 0; groups.some(g => g[i]); i++) groups.forEach(g => g[i] && pairs.push(g[i]));
   const res = { colors: out.map(x => x.hex), pairs: pairs.length ? pairs : out.map(x => ({ c1: x.hex, c2: x.hex })) };
   palettes.set(id, res);
   return res;
 }
-async function matchPicture(bg, target) {
+// варианты цветов из картинки; пока палитра считается — надпись, потом панель перерисуется сама
+function matchHtml(bg, target) {
   const id = matchSource(bg, target);
-  if (!id) return;
-  const pal = await paletteOf(id);
-  if (!pal.colors?.length) return;
-  const key = id + ':' + bg.kind, i = matchStep.get(key) || 0;
-  matchStep.set(key, i + 1);
-  if (bg.kind === 'template') { const pr = pal.pairs[i % pal.pairs.length]; bg.c1 = pr.c1; bg.c2 = pr.c2; }
-  else bg.color = pal.colors[i % pal.colors.length];
-  changed();
+  if (!id) return '';
+  const pal = palettes.get(id);
+  if (!pal) {
+    if (!paletteWait.has(id)) { paletteWait.add(id); paletteOf(id).catch(() => palettes.set(id, { colors: [], pairs: [] })).finally(() => { paletteWait.delete(id); renderPanel(); }); }
+    return `<p class="note">Finding colors in the picture…</p>`;
+  }
+  const same = (a, b) => a?.toLowerCase() === b?.toLowerCase();
+  const chips = bg.kind === 'template'
+    ? pal.pairs.slice(0, 10).map(pr => `<button type="button" class="match-chip${same(bg.c1, pr.c1) && same(bg.c2, pr.c2) ? ' active' : ''}" data-match="${pr.c1},${pr.c2}" title="${pr.c1} + ${pr.c2}" style="background:linear-gradient(135deg, ${pr.c1} 50%, ${pr.c2} 50%)"></button>`)
+    : pal.colors.map(c => `<button type="button" class="match-chip${same(bg.color, c) ? ' active' : ''}" data-match="${c}" title="${c}" style="background:${c}"></button>`);
+  return chips.length ? `<div class="f">Colors from the picture<div class="match-row">${chips.join('')}</div></div>` : '';
 }
 // фото из Materials — в рамку или фоном (с началом кадра по «интересной области»)
 function pickPhoto(id, target = pickTarget()) {
@@ -643,7 +690,7 @@ function pasteEl() {
   if (n.x < B.x || n.y < B.y || n.x > B.x + B.w || n.y > B.y + B.h) Object.assign(n, DESIGN.newAt(item));
   // на то же место, где уже лежит такой элемент, — со сдвигом, чтобы копия была видна
   if (item.els.some(e => Math.abs(e.x - n.x) < 0.01 && Math.abs(e.y - n.y) < 0.01)) { n.x += 3; n.y += 3; }
-  item.els.push(n); selected = n.id; exportPanel = false;
+  item.els.push(n); if (n.under) sortUnder(item); selected = n.id; exportPanel = false;
   changed();
 }
 
@@ -673,6 +720,7 @@ panel.addEventListener('input', e => {
   if (t.dataset.elp) {
     const el = selEl(), key = t.dataset.elp;
     if (!el) return;
+    if (key === 'under') { el.under = t.checked; const it = DESIGN.active(); it.els.splice(it.els.indexOf(el), 1); it.els.splice(it.els.filter(e => e.under && e !== el).length, 0, el); return changed(); }
     if (key === 'bold') el.bold = t.checked;
     else if (['text', 'font', 'color', 'align', 'outline', 'border', 'shape'].includes(key)) el[key] = t.value;
     else if (key === 'sizePt') { const v = parseFloat(t.value); if (!Number.isFinite(v)) return; el.size = clamp(v, 4, 170) * PT; panel.querySelector('[data-elp=size]').value = el.size; }
@@ -690,20 +738,26 @@ panel.addEventListener('click', e => {
   if (kind && bg) { bg.kind = kind; return changed(); }
   const tpl = e.target.closest('[data-tpl]')?.dataset.tpl;
   if (tpl && bg) { bg.tpl = tpl; if (tpl === 'tile' && !bg.tile) bg.tile = matchSource(bg, e.target.closest('[data-target]').dataset.target) || [...photos.keys()][0] || null; return changed(); }
+  const mt = e.target.closest('[data-match]')?.dataset.match;
+  if (mt && bg) { const [c1, c2] = mt.split(','); if (bg.kind === 'template') { bg.c1 = c1; bg.c2 = c2; } else bg.color = c1; return changed(); }
+  const pp = e.target.closest('[data-pickphoto]')?.dataset.pickphoto;
+  if (pp && bg) { if (bg.photo === pp) { bg.photo = null; return changed(); } return pickPhoto(pp, e.target.closest('[data-target]').dataset.target); }
   const tile = e.target.closest('[data-tile]')?.dataset.tile;
   if (tile && bg) { bg.tile = tile; return changed(); }
   const act = e.target.closest('[data-act]')?.dataset.act, el = selEl();
   if (!act) return;
   if (bg && act === 'swapColors') { [bg.c1, bg.c2] = [bg.c2, bg.c1]; changed(); }
+  else if (bg && act === 'bgWhole' && bg.photo) { const t = e.target.closest('[data-target]').dataset.target, el = t === 'el' ? selEl() : null;
+    Object.assign(bg, { zoom: fitWholeZoom(bg, el ? { w: el.w, h: el.h } : t === 'bg' ? DESIGN.bgSize(item) : DESIGN.paintRect?.(t, item) || DESIGN.bgSize(item)), fx: 0.5, fy: 0.5 }); changed(); }
   else if (bg && act === 'bgCenter') { Object.assign(bg, focusFor(bg.photo, bg.rot, bg.mirror), { zoom: 1 }); changed(); }
   else if (bg && act === 'bgRemove') { bg.photo = null; changed(); }
   else if (bg && (act === 'rotl' || act === 'rotr') && bg.photo) { rotatePhoto(bg, act === 'rotr' ? 1 : -1); changed(); }
   else if (bg && act === 'mirror' && bg.photo) { mirrorPhoto(bg); changed(); }
   else if (bg && act === 'angle0') { bg.angle = 0; changed(); }
+  else if (bg && act === 'panMode') setPanMode(panMode ? null : e.target.closest('[data-target]').dataset.target);
   else if (bg && act === 'ta0') { bg.ta = 0; changed(); }
   else if (bg && act === 'tc0') { bg.tcx = bg.tcy = null; changed(); }
   else if (bg && act === 'reseed') { bg.seed = 1 + Math.floor(Math.random() * 1e6); changed(); }
-  else if (bg && act === 'matchPic') matchPicture(bg, e.target.closest('[data-target]').dataset.target);
   else if (act === 'addText' || act === 'addFrame' || act === 'addImage' || act === 'addShape') {
     const { x, y } = DESIGN.newAt(item);
     const n = act === 'addText' ? newText(x, y) : act === 'addFrame' ? newFrame(x, y) : act === 'addImage' ? newImage(x, y)
@@ -726,8 +780,13 @@ panel.addEventListener('click', e => {
   // копия глубокая: у рамки своя заливка, не общая с оригиналом
   else if (act === 'dupEl') { const c = { ...JSON.parse(JSON.stringify(el)), id: uid(), x: el.x + 3, y: el.y + 3 }; item.els.splice(item.els.indexOf(el) + 1, 0, c); selected = c.id; changed(); }
   else if (act === 'forward' || act === 'backward') {
-    const i = item.els.indexOf(el), j = clamp(i + (act === 'forward' ? 1 : -1), 0, item.els.length - 1);
-    item.els.splice(i, 1); item.els.splice(j, 0, el); changed();
+    // слои: снизу — элементы под рамкой, над ними рамка, выше — остальные. Нижний над рамкой «назад» уходит под неё, и наоборот
+    const U = !!DESIGN.underClip?.(item); sortUnder(item);
+    const nu = U ? item.els.filter(e => e.under).length : 0, i = item.els.indexOf(el), up = act === 'forward';
+    if (U && !el.under && !up && i === nu) el.under = true;
+    else if (U && el.under && up && i === nu - 1) el.under = false;
+    else { const lo = U && !el.under ? nu : 0, hi = U && el.under ? nu - 1 : item.els.length - 1, j = clamp(i + (up ? 1 : -1), lo, hi); item.els.splice(i, 1); item.els.splice(j, 0, el); }
+    changed();
   }
 });
 
@@ -745,6 +804,16 @@ sheets.addEventListener('pointerdown', e => {
   setActiveItem(svg.dataset.item); // клик по другой поверхности — она становится текущей, и сразу можно править
   const item = DESIGN.active(), p = toMm(svg, e);
   const hid = e.target.closest('[data-handle]')?.dataset.handle, id = hid || e.target.closest('[data-el]')?.dataset.el;
+  // режим двигания фото: тянуть можно где угодно на этой поверхности (элемент могут закрывать другие); выход — Esc,
+  // двойной клик, кнопка в панели или клик по другой поверхности
+  if (panMode) {
+    const bg = panPaint();
+    if (bg && svg.dataset.item === item.id) {
+      drag = { kind: 'paintPan', bg, R: panRect(panMode, item), p0: p, fx0: bg.fx, fy0: bg.fy, moved: false };
+      capture(svg, e.pointerId); return;
+    }
+    panMode = null; document.body.classList.remove('pan-mode');
+  }
   if (id) {
     const el = item.els.find(x => x.id === id);
     const again = selected === id && !hid; // клик по уже выбранной надписи — правка на месте
@@ -752,10 +821,14 @@ sheets.addEventListener('pointerdown', e => {
     // Alt/Shift + перетаскивание рамки с фото — сдвиг фото внутри неё
     const inner = !hid && hasPaint(el) && el.paint.photo && (e.altKey || e.shiftKey);
     if (inner) drag = { kind: 'framePan', el, p0: p, fx0: el.paint.fx, fy0: el.paint.fy, moved: false };
-    else drag = { kind: hid ? 'resize' : 'move', again, el, p0: p, x0: el.x, y0: el.y, w0: el.w, h0: el.h, size0: el.size, d0: Math.hypot(p.x - el.x, p.y - el.y), moved: false };
+    else if (hid && e.target.dataset.rot) drag = { kind: 'rotate', el, p0: p, rot0: el.rot || 0, a0: Math.atan2(p.y - el.y, p.x - el.x), moved: false };
+    else {
+      const [sx, sy] = (e.target.dataset.corner || '1,1').split(',').map(Number), B = elBox(el);
+      drag = { kind: hid ? 'resize' : 'move', again, el, p0: p, x0: el.x, y0: el.y, w0: el.w, h0: el.h, size0: el.size, sx, sy, bw: B.w, bh: B.h, moved: false };
+    }
   } else {
     selected = null;
-    const T = item.bg.kind === 'template' && TEMPLATES[item.bg.tpl], [dx, dy] = T?.c0 || [0.5, 0.5];
+    const T = item.bg.kind === 'template' ? TEMPLATES[item.bg.tpl] : null, [dx, dy] = T?.c0 || [0.5, 0.5];
     if (T?.p.includes('c') && (e.shiftKey || !item.bg.photo)) drag = { kind: 'center', bg: item.bg, p0: p, cx0: item.bg.tcx ?? dx, cy0: item.bg.tcy ?? dy, moved: false };
     else if (item.bg.photo) drag = { kind: 'pan', bg: item.bg, p0: p, fx0: item.bg.fx, fy0: item.bg.fy, moved: false };
   }
@@ -768,15 +841,33 @@ sheets.addEventListener('pointermove', e => {
   if (!drag.moved && Math.hypot(dx, dy) < 0.4) return;
   drag.moved = true;
   if (drag.kind === 'move') { el.x = drag.x0 + dx; el.y = drag.y0 + dy; }
-  else if (drag.kind === 'resize') {
-    if (el.kind === 'image') {
-      const [lx] = intoPhoto(dx, dy, el.rot || 0);
-      el.w = Math.max(2, drag.w0 + 2 * lx); // высота — по пропорциям снимка
-    } else if (hasPaint(el)) {
-      // в системе рамки (с учётом поворота); тянем угол — меняются обе стороны симметрично
-      const a = -(el.rot || 0) * Math.PI / 180, lx = dx * Math.cos(a) - dy * Math.sin(a), ly = dx * Math.sin(a) + dy * Math.cos(a);
-      el.w = Math.max(2, drag.w0 + 2 * lx); if (el.shape !== 'line') el.h = Math.max(2, drag.h0 + 2 * ly);
-    } else el.size = clamp(drag.size0 * Math.hypot(p.x - el.x, p.y - el.y) / Math.max(0.5, drag.d0), 1.5, 60);
+  else if (drag.kind === 'rotate') {
+    // угол — от центра элемента; с Shift — шагами по 15°
+    let d = drag.rot0 + (Math.atan2(p.y - el.y, p.x - el.x) - drag.a0) * 180 / Math.PI;
+    if (e.shiftKey) d = Math.round(d / 15) * 15;
+    el.rot = Math.round(((d + 540) % 360) - 180);
+  } else if (drag.kind === 'resize') {
+    // в системе элемента (с учётом поворота); противоположный угол стоит на месте
+    const a = (el.rot || 0) * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a), { sx, sy } = drag;
+    const lx = dx * ca + dy * sa, ly = -dx * sa + dy * ca;
+    let gw, gh; // насколько выросли ширина и высота рамки выделения
+    if (el.kind === 'text' || el.kind === 'image' || (e.shiftKey && sy)) { // рамки и фигуры — свободно, с Shift — пропорционально
+      // пропорционально: проекция сдвига на диагональ от противоположного угла
+      const vx = sx * drag.bw, vy = sy * drag.bh, f = Math.max(0.05, 1 + (lx * vx + ly * vy) / (vx * vx + vy * vy));
+      if (el.kind === 'text') el.size = clamp(drag.size0 * f, 1.5, 60);
+      else if (el.kind === 'image') el.w = Math.max(2, drag.w0 * f);
+      else { el.w = Math.max(2, drag.w0 * f); el.h = Math.max(2, drag.h0 * f); }
+      const B = elBox(el); gw = B.w - drag.bw; gh = B.h - drag.bh;
+    } else {
+      el.w = Math.max(2, drag.w0 + sx * lx); gw = el.w - drag.w0;
+      if (sy && el.shape !== 'line') { el.h = Math.max(2, drag.h0 + sy * ly); gh = el.h - drag.h0; } else gh = 0;
+    }
+    // центр сдвигается на половину прироста в сторону тянущего угла
+    const mx = sx * gw / 2, my = sy * gh / 2;
+    el.x = drag.x0 + mx * ca - my * sa; el.y = drag.y0 + mx * sa + my * ca;
+  } else if (drag.kind === 'paintPan') {
+    const [lx, ly] = intoPhoto(dx, dy, drag.R.rot + (drag.bg.angle || 0)), { dw, dh } = bgFit(drag.bg, drag.R, photos.get(drag.bg.photo));
+    drag.bg.fx = drag.fx0 - lx / dw; drag.bg.fy = drag.fy0 - ly / dh;
   } else if (drag.kind === 'framePan') {
     // сдвиг — в системе фото: поворот рамки плюс наклон фото в ней
     const [lx, ly] = intoPhoto(dx, dy, (el.rot || 0) + (el.paint.angle || 0));
@@ -800,8 +891,12 @@ const endDrag = () => {
   else if (again && el?.kind === 'text') startEdit(el.id);
 };
 sheets.addEventListener('dblclick', e => {
+  // двойной клик по плашке или фигуре с фото — двигать фото внутри; ещё раз (где угодно) — закончить
+  if (panMode) return setPanMode(null);
   const id = e.target.closest('text[data-el]')?.dataset.el;
-  if (id) startEdit(id);
+  if (id) return startEdit(id);
+  const el = selEl();
+  if (el && hasPaint(el) && el.paint.photo && e.target.closest('[data-el]')?.dataset.el === el.id) setPanMode('el');
 });
 sheets.addEventListener('pointerup', endDrag);
 sheets.addEventListener('pointercancel', endDrag);
@@ -811,11 +906,11 @@ sheets.addEventListener('wheel', e => {
   const svg = e.target.closest('.bface svg');
   if (!svg) return;
   const item = DESIGN.items().find(x => x.id === svg.dataset.item), eid = e.target.closest('[data-el]')?.dataset.el;
-  // над рамкой с фото — зум фото в рамке; над фоном — зум фона
-  const bg = eid ? item?.els.find(x => x.id === eid && hasPaint(x))?.paint : item?.bg;
+  // в режиме двигания фото — зум этого фото; над рамкой с фото — зум фото в рамке; над фоном — зум фона
+  const bg = panMode && item === DESIGN.active() ? panPaint() : eid ? item?.els.find(x => x.id === eid && hasPaint(x))?.paint : item?.bg;
   if (!bg?.photo) return;
   e.preventDefault();
-  bg.zoom = clamp(bg.zoom * (e.deltaY < 0 ? 1.06 : 1 / 1.06), 1, 5);
+  bg.zoom = clamp(bg.zoom * (e.deltaY < 0 ? 1.06 : 1 / 1.06), ZOOM_MIN, 5);
   renderSheets(); save();
 }, { passive: false });
 // фото из Materials или файл — бросить на поверхность (на рамку — в рамку)
@@ -836,6 +931,7 @@ sheets.addEventListener('drop', async e => {
 document.addEventListener('keydown', e => {
   if (e.target.matches?.('input, select, textarea')) return;
   const el = selEl(), item = DESIGN.active();
+  if (e.key === 'Escape' && panMode) { e.preventDefault(); return setPanMode(null); }
   // Ctrl/⌘+C, X, V — копировать, вырезать, вставить элемент
   if ((e.ctrlKey || e.metaKey) && !e.altKey && !editing) {
     const k = e.key.toLowerCase();
@@ -863,3 +959,62 @@ $('#zoomBar').addEventListener('click', e => {
 let resizeTimer;
 window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(renderSheets, 80); });
 document.fonts.addEventListener?.('loadingdone', () => typeof renderSheets === 'function' && renderSheets());
+
+/* ---------- Сцена в файл: все карты или бустеры вместе с фото ----------
+   Один JSON: state продукта и использованные в нём фото (оригиналы, base64). При открытии фото, которых
+   ещё нет в Materials, добавляются туда; сцена заменяет текущую — Undo вернёт прежнюю. */
+let toastTimer = null;
+// сколько карт или бустеров (рубашка карт не считается)
+const countLabel = () => { const n = DESIGN.items().filter(x => x.id !== 'back').length; return `${n} ${DESIGN.noun}${n === 1 ? '' : 's'}`; };
+function toast(text, warn = false) {
+  let t = $('#toast');
+  if (!t) { t = Object.assign(document.createElement('div'), { id: 'toast', className: 'toast' }); document.body.append(t); }
+  t.textContent = text; t.classList.toggle('warn', warn); t.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), warn ? 6000 : 3500);
+}
+const blobToB64 = b => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = no; r.readAsDataURL(b); });
+const b64ToBlob = (s, type) => { const bin = atob(s), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return new Blob([u], { type }); };
+async function saveProject() {
+  await busy('Saving…', async () => {
+    const ids = [...kitUsedPhotos()].filter(id => photos.has(id)), list = [];
+    for (const id of ids) { const p = photos.get(id); list.push({ id, name: p.name || `${id}.jpg`, type: p.blob.type || 'image/jpeg', data: await blobToB64(p.blob) }); }
+    const data = { type: 'printables-project', version: 1, app: APP.key, saved: new Date().toISOString(), state, photos: list };
+    const day = new Date().toISOString().slice(0, 10);
+    download(new Blob([JSON.stringify(data)], { type: 'application/json' }), `${DESIGN.projectName || APP.key}_${day}.json`);
+  });
+  toast(`Saved ${countLabel()} with ${kitUsedPhotos().size} photo${kitUsedPhotos().size === 1 ? '' : 's'}.`);
+}
+async function openProject(file) {
+  let d;
+  try { d = JSON.parse(await file.text()); } catch { return toast(`“${file.name}” isn’t a saved file.`, true); }
+  if (d?.type !== 'printables-project' || !d.state) return toast(`“${file.name}” isn’t a file saved with Save.`, true);
+  if (d.app !== APP.key) return toast(`“${file.name}” was saved in ${PRODUCTS[d.app] ? `the ${PRODUCTS[d.app]} studio` : 'another studio'} — open it there.`, true);
+  let added = 0, ok = false;
+  await busy('Opening…', async () => {
+    // фото: уже есть в Materials — берём как есть, иначе загружаем; ссылки в сцене — на новые id
+    const map = new Map();
+    for (const p of d.photos || []) {
+      if (photos.has(p.id)) continue;
+      try {
+        const blob = b64ToBlob(p.data, p.type);
+        // то же фото уже загружено раньше (другой id) — по имени и размеру файла
+        const same = [...photos.values()].find(q => q.name === p.name && q.blob?.size === blob.size);
+        if (same) { map.set(p.id, same.id); continue; }
+        const id = await importOne(new File([blob], p.name, { type: p.type }));
+        library.push(id); map.set(p.id, id); added++;
+      } catch (err) { /* битое фото — ссылка на него уберётся при проверке */ }
+    }
+    if (added) { saveLibrary(); renderLibrary(); }
+    let json = JSON.stringify(d.state);
+    map.forEach((to, from) => { json = json.split(`"${from}"`).join(`"${to}"`); });
+    const prev = JSON.stringify(state);
+    ok = DESIGN.restore(JSON.parse(json));
+    if (!ok) state = JSON.parse(prev);
+  });
+  if (!ok) return toast(`Couldn’t open “${file.name}” — the scene in it is damaged.`, true);
+  selected = null; editing = null; panMode = null; exportPanel = false; document.body.classList.remove('pan-mode');
+  changed();
+  toast(`Opened “${file.name}”: ${countLabel()}${added ? `, ${added} photo${added === 1 ? '' : 's'} added to Materials` : ''}. Undo brings back the previous one.`);
+}
+$('#saveProjBtn')?.addEventListener('click', saveProject);
+$('#openProjInput')?.addEventListener('change', e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) openProject(f); });
