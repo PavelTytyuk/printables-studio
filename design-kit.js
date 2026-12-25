@@ -460,11 +460,19 @@ function afterRender() { if (editing) { mountEditor(caret); caret = null; } }
 /* ---------- Правка текста прямо на поверхности ----------
    Поле ввода лежит поверх надписи тем же шрифтом, размером, цветом и наклоном; надпись под ним скрыта.
    Enter — новая строка; Esc, Ctrl+Enter или клик мимо — готово. Пустая надпись удаляется. */
+// насколько базовая линия поля ввода выше той, что у надписи на поверхности (в долях размера шрифта).
+// Надпись ставит её в центр строки + 0.35 размера, а поле — по метрикам шрифта (у каждого шрифта по-своему)
+function editorShift(el) {
+  measureCtx.font = `${fontWeight(el)} 100px "${el.font}"`;
+  const m = measureCtx.measureText('Hg'), A = m.fontBoundingBoxAscent, D = m.fontBoundingBoxDescent;
+  return A > 0 ? 0.35 + (D - A) / 200 : 0;
+}
 function placeEditor(ta, el) {
   const { ox, oy } = DESIGN.origin(DESIGN.active()), T = textBox(el), k = viewScaleNow, padX = 1.5, padY = 0.6;
-  const w = T.w + 2 * padX + el.size * 0.5, h = T.h + 2 * padY;
+  const w = T.w + 2 * padX + el.size * 0.5, h = T.h + 2 * padY, d = editorShift(el) * el.size;
+  const a = (el.rot || 0) * Math.PI / 180, sx = -Math.sin(a) * d, sy = Math.cos(a) * d; // сдвиг «вниз» по наклону надписи
   Object.assign(ta.style, {
-    left: `${(ox + el.x - w / 2) * k}px`, top: `${(oy + el.y - h / 2) * k}px`, width: `${w * k}px`, height: `${h * k}px`,
+    left: `${(ox + el.x - w / 2 + sx) * k}px`, top: `${(oy + el.y - h / 2 + sy) * k}px`, width: `${w * k}px`, height: `${h * k}px`,
     padding: `${padY * k}px ${padX * k}px`, fontFamily: `'${el.font}'`, fontWeight: fontWeight(el), fontSize: `${el.size * k}px`,
     color: el.color, textAlign: el.align, transform: el.rot ? `rotate(${el.rot}deg)` : '',
     webkitTextStroke: el.outlineW > 0 ? `${el.outlineW * 2 * k}px ${el.outline}` : '',
@@ -797,6 +805,16 @@ let drag = null;
 // сдвиг на экране → в систему фото, наклонённого на deg градусов
 const intoPhoto = (dx, dy, deg) => { const a = -deg * Math.PI / 180; return [dx * Math.cos(a) - dy * Math.sin(a), dx * Math.sin(a) + dy * Math.cos(a)]; };
 const toMm = (svg, e) => { const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(svg.getScreenCTM().inverse()); return { x: p.x, y: p.y }; };
+// клик мимо поверхностей (серое поле вокруг, пустая часть верхней панели) — снять выбор элемента и выйти из
+// режима двигания фото. Кнопки, поля, панель справа и Materials выбор не трогают: ими элемент как раз правят
+document.addEventListener('pointerdown', e => {
+  if (e.button !== 0 || (!selected && !panMode)) return;
+  if (e.target.closest('.bface svg, #panel, .library, footer, .text-edit, button, input, select, textarea, label, a, [data-add], dialog, .busy')) return;
+  if (editing) finishEdit();
+  selected = null;
+  if (panMode) { panMode = null; document.body.classList.remove('pan-mode'); }
+  renderSheets(); renderPanel();
+});
 sheets.addEventListener('pointerdown', e => {
   if (e.button !== 0) return;
   if (e.target.closest('[data-add]')) return;
