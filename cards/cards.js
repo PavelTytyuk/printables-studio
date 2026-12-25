@@ -139,7 +139,6 @@ const DESIGN = {
   newAt: () => { const S = cardSize(); return { x: S.w / 2, y: S.h / 2 }; },
   bounds: () => { const S = cardSize(); return { x: 0, y: 0, w: S.w, h: S.h, r: CORNER }; },
   bgSize: it => windowRect(it),
-  restore: s => restoreState(s), projectName: 'deck',
   underClip: it => it.frame.on ? { ...windowRect(it), r: Math.min(it.frame.radius, windowRect(it).w / 2, windowRect(it).h / 2) } : null,
   frameName: 'card frame',
   paintRect: (target, it) => target === 'cframe' ? { w: cardSize().w + 2 * BLEED, h: cardSize().h + 2 * BLEED } : windowRect(it),
@@ -339,7 +338,8 @@ function addCard(copyAll) {
   const a = isBack(activeItem()) ? state.cards[state.cards.length - 1] : activeItem(), c = JSON.parse(JSON.stringify(a));
   c.id = uid(); c.els.forEach(el => { el.id = uid(); });
   if (!copyAll) c.bg = newBg('color', '#ffffff');
-  state.cards.splice(state.cards.indexOf(a) + 1, 0, c);
+  // копия — сразу за оригиналом, новая карта — в конец колоды
+  if (copyAll) state.cards.splice(state.cards.indexOf(a) + 1, 0, c); else state.cards.push(c);
   state.active = c.id; selected = null; exportPanel = false; lastTarget = 'bg';
   changed();
   faceOf(c.id)?.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
@@ -401,6 +401,7 @@ const APP = {
   key: 'cards',
   histIgnore: ['exp', 'active'],
   usedPhotos: kitUsedPhotos,
+  restore: restoreState, projectName: 'deck', sceneLabel: () => kitSceneLabel(), afterOpen: () => kitAfterOpen(),
   pick: id => pickPhoto(id),
   sanitize: kitSanitize,
   afterRestore(prev) {

@@ -682,3 +682,64 @@ for (const type of ['input', 'change']) colorProxy.addEventListener(type, () => 
   colorTarget.value = colorProxy.value;
   colorTarget.dispatchEvent(new Event(type, { bubbles: true }));
 });
+
+/* ---------- Проект в файл: вся сцена продукта вместе с фото ----------
+   Один JSON: state продукта и использованные в нём фото (оригиналы, base64). При открытии фото, которых
+   ещё нет в Materials, добавляются туда; сцена заменяет текущую — Undo вернёт прежнюю.
+   Продукт добавляет в APP: restore(saved) → true, если state принят; projectName (имя файла);
+   sceneLabel() — что сохранено («3 cards»); afterOpen() — необязательно, сбросить выбор и режимы.
+   Кнопки: #saveProjBtn и <input type=file id=openProjInput>. */
+let toastTimer = null;
+function toast(text, warn = false) {
+  let t = $('#toast');
+  if (!t) { t = Object.assign(document.createElement('div'), { id: 'toast', className: 'toast' }); document.body.append(t); }
+  t.textContent = text; t.classList.toggle('warn', warn); t.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), warn ? 6000 : 3500);
+}
+const blobToB64 = b => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = no; r.readAsDataURL(b); });
+const b64ToBlob = (s, type) => { const bin = atob(s), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return new Blob([u], { type }); };
+async function saveProject() {
+  await busy('Saving…', async () => {
+    const ids = [...APP.usedPhotos()].filter(id => photos.has(id)), list = [];
+    for (const id of ids) { const p = photos.get(id); list.push({ id, name: p.name || `${id}.jpg`, type: p.blob.type || 'image/jpeg', data: await blobToB64(p.blob) }); }
+    const data = { type: 'printables-project', version: 1, app: APP.key, saved: new Date().toISOString(), state, photos: list };
+    const day = new Date().toISOString().slice(0, 10);
+    download(new Blob([JSON.stringify(data)], { type: 'application/json' }), `${APP.projectName || APP.key}_${day}.json`);
+  });
+  const n = [...APP.usedPhotos()].filter(id => photos.has(id)).length;
+  toast(`Saved ${APP.sceneLabel()} with ${n} photo${n === 1 ? '' : 's'}.`);
+}
+async function openProject(file) {
+  let d;
+  try { d = JSON.parse(await file.text()); } catch { return toast(`“${file.name}” isn’t a saved file.`, true); }
+  if (d?.type !== 'printables-project' || !d.state) return toast(`“${file.name}” isn’t a file saved with Save.`, true);
+  if (d.app !== APP.key) return toast(`“${file.name}” was saved in ${PRODUCTS[d.app] ? `the ${PRODUCTS[d.app]} studio` : 'another studio'} — open it there.`, true);
+  let added = 0, ok = false;
+  await busy('Opening…', async () => {
+    // фото: уже есть в Materials — берём как есть, иначе загружаем; ссылки в сцене — на новые id
+    const map = new Map();
+    for (const p of d.photos || []) {
+      if (photos.has(p.id)) continue;
+      try {
+        const blob = b64ToBlob(p.data, p.type);
+        // то же фото уже загружено раньше (другой id) — по имени и размеру файла
+        const same = [...photos.values()].find(q => q.name === p.name && q.blob?.size === blob.size);
+        if (same) { map.set(p.id, same.id); continue; }
+        const id = await importOne(new File([blob], p.name, { type: p.type }));
+        library.push(id); map.set(p.id, id); added++;
+      } catch (err) { /* битое фото — ссылка на него уберётся при проверке */ }
+    }
+    if (added) { saveLibrary(); renderLibrary(); }
+    let json = JSON.stringify(d.state);
+    map.forEach((to, from) => { json = json.split(`"${from}"`).join(`"${to}"`); });
+    const prev = JSON.stringify(state);
+    ok = APP.restore(JSON.parse(json));
+    if (!ok) state = JSON.parse(prev);
+  });
+  if (!ok) return toast(`Couldn’t open “${file.name}” — the scene in it is damaged.`, true);
+  APP.afterOpen?.();
+  changed();
+  toast(`Opened “${file.name}”: ${APP.sceneLabel()}${added ? `, ${added} photo${added === 1 ? '' : 's'} added to Materials` : ''}. Undo brings back the previous one.`);
+}
+$('#saveProjBtn')?.addEventListener('click', saveProject);
+$('#openProjInput')?.addEventListener('change', e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) openProject(f); });

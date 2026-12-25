@@ -109,7 +109,6 @@ const DESIGN = {
   newAt: b => frontCenter(geo(b.model)),
   bounds: b => { const { half, ox, oy } = placement(b); return { x: -ox, y: -oy, w: half.w, h: half.h }; },
   bgSize: b => sheetOf(b),
-  restore: s => restoreState(s), projectName: 'boosters',
   origin: b => placement(b),
   paint: (target, b) => target === 'bg' ? b.bg : null,
   paints: b => [b.bg],
@@ -301,15 +300,16 @@ panel.addEventListener('click', e => {
   else if (act === 'dlSheet') exportPdf();
   else if (act === 'dlImages') exportImages();
   else if (act === 'geoReset') { const g = { ...state.geo }; delete g[b.model]; state.geo = g; changed(); }
-  else if (act === 'dupBooster') addBooster();
+  else if (act === 'dupBooster') addBooster(true);
   else if (act === 'delBooster') deleteBooster(b);
 });
 
 /* ---------- Несколько бустеров ---------- */
-function addBooster() {
+// dup — копия сразу за текущим; иначе новый (тоже по образцу текущего) — в конец
+function addBooster(dup) {
   const a = activeBooster(), b = JSON.parse(JSON.stringify(a));
   b.id = uid(); b.els.forEach(el => { el.id = uid(); });
-  state.boosters.splice(state.boosters.indexOf(a) + 1, 0, b);
+  if (dup) state.boosters.splice(state.boosters.indexOf(a) + 1, 0, b); else state.boosters.push(b);
   state.active = b.id; selected = null; exportPanel = false;
   changed();
   faceOf(b.id)?.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
@@ -349,7 +349,7 @@ sheets.addEventListener('scroll', () => {
     renderPanel();
   }
 }, { passive: true });
-$('#addBtn').addEventListener('click', addBooster);
+$('#addBtn').addEventListener('click', () => addBooster());
 $('#exportBtn').addEventListener('click', () => { exportPanel = !exportPanel; selected = null; renderSheets(); renderPanel(); });
 // Очистить: удалить все бустеры и начать с одного нового (Undo вернёт); материалы остаются
 $('#resetBtn').addEventListener('click', () => {
@@ -363,6 +363,7 @@ const APP = {
   key: 'booster',
   histIgnore: ['exp', 'active'],
   usedPhotos: kitUsedPhotos,
+  restore: restoreState, projectName: 'boosters', sceneLabel: () => kitSceneLabel(), afterOpen: () => kitAfterOpen(),
   // клик по фото в Materials — в выбранную рамку, иначе фоном всей обёртки
   pick: pickPhoto,
   sanitize: kitSanitize,

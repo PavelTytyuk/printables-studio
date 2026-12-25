@@ -482,6 +482,9 @@ const APP = {
   paperChanged: zineGeometry, // бумагу сменили — пересчитать сетку
   key: 'zine',
   histIgnore: ['mode'],
+  restore: restoreState, projectName: 'zine',
+  sceneLabel: () => 'the zine and the box',
+  afterOpen() { selection = new Set(); },
   usedPhotos() {
     const used = new Set(state.zones.map(z => z.photo).filter(Boolean));
     if (state.box.photo) used.add(state.box.photo);
@@ -920,9 +923,10 @@ async function exportZinePdf() {
 }
 
 /* ---------- Запуск (хранение, материалы и Undo — в shared.js) ---------- */
-async function init() {
-  const saved = await loadStudio();
-  if (saved?.v === 1) {
+// сохранённый зин (из хранилища или файла проекта) → state; false — не зин
+function restoreState(saved) {
+  if (saved?.v !== 1 || !Array.isArray(saved.zones)) return false;
+  {
     state = saved;
     state.cover = { ...freshState().cover, ...state.cover };
     // старые сохранения были с рамкой 0 по умолчанию — переводим на новое значение
@@ -935,6 +939,10 @@ async function init() {
     delete state.filter;
     APP.sanitize();
   }
+  return true;
+}
+async function init() {
+  restoreState(await loadStudio());
   changed();
   histReset();
   analyzeMissing();
