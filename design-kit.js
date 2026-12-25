@@ -293,7 +293,7 @@ function drawEl(c, el, imgFor) {
   } else if (el.kind === 'shape') {
     const path = new Path2D(shapeD(el));
     if (el.shape !== 'line') { c.save(); c.clip(path); c.globalAlpha = el.fillA; drawBg(c, el.paint, frameRect(el), imgFor); c.restore(); }
-    if (el.borderW > 0) { c.lineWidth = el.borderW; c.strokeStyle = el.border; c.lineJoin = 'round'; c.lineCap = 'round'; c.stroke(path); }
+    if (el.borderW > 0) { c.lineWidth = el.borderW; c.strokeStyle = el.border; c.lineJoin = 'round'; c.lineCap = el.cap || 'round'; c.stroke(path); }
   } else if (el.kind === 'image') {
     const img = el.photo && imgFor(el.photo), h = el.w * imgAspect(el);
     if (img) { c.globalAlpha = el.opacity; c.translate(el.x, el.y); if (el.mirror) c.scale(-1, 1); c.drawImage(img, -el.w / 2, -h / 2, el.w, h); }
@@ -398,7 +398,7 @@ function elSvg(el) {
   const tr = (el.rot ? ` transform="rotate(${el.rot} ${el.x} ${el.y})"` : '') + (el.id === editing ? ' opacity="0"' : '');
   if (el.kind === 'shape') {
     const d = shapeD(el), R = frameRect(el);
-    const border = el.borderW > 0 ? `<path d="${d}" fill="none" stroke="${esc(el.border)}" stroke-width="${el.borderW}" stroke-linejoin="round" stroke-linecap="round"/>` : '';
+    const border = el.borderW > 0 ? `<path d="${d}" fill="none" stroke="${esc(el.border)}" stroke-width="${el.borderW}" stroke-linejoin="round" stroke-linecap="${el.cap || 'round'}"/>` : '';
     const fill = el.shape === 'line' ? `<path d="${d}" stroke="transparent" stroke-width="${Math.max(3, el.borderW)}"/>` // широкая невидимая полоса — чтобы линию было легко схватить
       : el.paint.kind === 'color' && !el.paint.photo ? `<path d="${d}" fill="${esc(el.paint.color)}" fill-opacity="${el.fillA}"/>`
       : `<clipPath id="fc-${el.id}"><path d="${d}"/></clipPath><image href="${frameFillUrl(el)}" x="${R.x}" y="${R.y}" width="${R.w}" height="${R.h}" preserveAspectRatio="none" clip-path="url(#fc-${el.id})" opacity="${el.fillA}"/>`;
@@ -574,6 +574,7 @@ function elPanel(el) {
     ${line ? '' : `<label class="f">Fill opacity<input type="range" min="0" max="1" step="0.01" value="${el.fillA}" data-elp="fillA"></label>`}
     <div class="row"><label class="f">${line ? 'Color' : 'Outline'}<input type="color" value="${esc(el.border)}" data-elp="border"></label>
     <label class="f">${line ? 'Thickness' : 'Outline'}, mm<input type="number" min="0" max="10" step="0.1" value="${el.borderW}" data-elp="borderW"></label></div>
+    ${line ? `<label class="f">Ends<select data-elp="cap">${opt('round', el.cap || 'round', 'Round')}${opt('butt', el.cap || 'round', 'Flat — ends exactly at the length')}${opt('square', el.cap || 'round', 'Square — sticks out by half the thickness')}</select></label>` : ''}
     ${common}</div>
     ${line ? '' : bgPanel(el.paint, 'Fill', { move: 'Double-click the shape (or use the button above) and drag to move the photo inside it; scroll wheel over it to zoom.', pick: 'Click a photo in Materials while this shape is selected, or drop one onto it.' }, 'el')}
     ${doneButton('deselect')}`;
@@ -732,7 +733,7 @@ panel.addEventListener('input', e => {
     if (!el) return;
     if (key === 'under') { el.under = t.checked; const it = DESIGN.active(); it.els.splice(it.els.indexOf(el), 1); it.els.splice(it.els.filter(e => e.under && e !== el).length, 0, el); return changed(); }
     if (key === 'bold') el.bold = t.checked;
-    else if (['text', 'font', 'color', 'align', 'outline', 'border', 'shape'].includes(key)) el[key] = t.value;
+    else if (['text', 'font', 'color', 'align', 'outline', 'border', 'shape', 'cap'].includes(key)) el[key] = t.value;
     else if (key === 'sizePt') { const v = parseFloat(t.value); if (!Number.isFinite(v)) return; el.size = clamp(v, 4, 170) * PT; panel.querySelector('[data-elp=size]').value = el.size; }
     else { const v = parseFloat(t.value); if (!Number.isFinite(v)) return; el[key] = v; }
     if (key === 'size') panel.querySelector('[data-elp=sizePt]').value = fmt(el.size / PT);
