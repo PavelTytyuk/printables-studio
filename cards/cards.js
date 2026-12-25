@@ -20,6 +20,9 @@ const cardSize = (size = state.size) => SIZES[size] || SIZES.poker;
 const newCardFrame = (color = '#1f1d1a') => ({ on: true, width: 3.5, radius: 2.5, paint: newBg('color', color) });
 // Готовые раскладки карты: рамка и элементы (картинка карты не меняется). S — размер карты, мм
 const ink = '#1f1d1a', paperW = '#fbfaf8', gold = '#c9a227';
+// нижняя плашка цвета рамки: от top (мм) до края карты с вылетом и во всю ширину — заходит под рамку,
+// чтобы на стыке с окном картинки не просвечивал фон
+const bottomPanel = (S, top) => newFrame(S.w / 2, (top + S.h + BLEED) / 2, { w: S.w + 2 * BLEED, h: S.h + BLEED - top, r: 0, fillA: 1, paint: newBg('color', paperW), borderW: 0 });
 const LAYOUTS = {
   blank: { name: 'Blank', make: () => ({ frame: { ...newCardFrame(), on: false }, els: [] }) },
   framed: { name: 'Framed', make: () => ({ frame: newCardFrame(), els: [] }) },
@@ -30,7 +33,7 @@ const LAYOUTS = {
     newText(S.w / 2, S.h - 15, { text: 'Description', size: 3, color: ink }),
   ] }) },
   snapshot: { name: 'Snapshot', make: S => ({ frame: { ...newCardFrame(paperW), width: 3.5, radius: 0 }, els: [
-    newFrame(S.w / 2, S.h - 3.5 - 7, { w: S.w - 7, h: 14, r: 0, fillA: 1, paint: newBg('color', paperW), borderW: 0 }),
+    bottomPanel(S, S.h - 3.5 - 14),
     newText(S.w / 2, S.h - 3.5 - 7, { text: 'Caption', font: 'Permanent Marker', size: 4.5, color: ink }),
   ] }) },
   banner: { name: 'Banner', make: S => ({ frame: { ...newCardFrame('#ffffff'), width: 2.5, radius: 2 }, els: [
@@ -78,7 +81,7 @@ const LAYOUTS = {
     ...[-6, 0, 6].map(dx => newShape('star', S.w / 2 + dx, S.h - 9.5, { w: 4.5, h: 4.5, paint: newBg('color', '#ffd23f'), borderW: 0 })),
   ] }) },
   split: { name: 'Split', make: S => ({ frame: { ...newCardFrame(paperW), width: 3, radius: 1.5 }, els: [
-    newFrame(S.w / 2, S.h - 3 - S.h * 0.19, { w: S.w - 6, h: S.h * 0.38, r: 0, fillA: 1, paint: newBg('color', paperW), borderW: 0 }),
+    bottomPanel(S, S.h - 3 - S.h * 0.38),
     newText(S.w / 2, S.h * 0.66, { text: 'Card name', font: 'Playfair Display', bold: true, size: 4.6, color: ink }),
     newText(S.w / 2, S.h * 0.8, { text: 'A few words about it', size: 3, color: '#56514b' }),
   ] }) },
